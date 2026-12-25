@@ -37,6 +37,13 @@ header h1 {
   color: var(--muted);
 }
 
+.provider {
+  margin: 0 0 14px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);

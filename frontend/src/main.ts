@@ -46,6 +46,7 @@ async function run(opts: { root?: string }): Promise<void> {
     {
       onState: (s) => ui.setState(s),
       onProgress: (done, total, current) => ui.setProgress(done, total, current),
+      onProvider: (provider) => ui.setProvider(provider),
     },
     token,
     opts,

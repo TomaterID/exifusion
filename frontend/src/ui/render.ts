@@ -8,10 +8,19 @@
  */
 
 import type { WorkflowResult, WorkflowState } from "../app/workflow";
+import type { ProviderId } from "../model/types";
+
+const PROVIDER_LABEL: Record<ProviderId, string> = {
+  google: "Google Takeout",
+  facebook: "Facebook",
+  icloud: "iCloud",
+};
 
 export interface Ui {
   setState(state: WorkflowState): void;
   setProgress(done: number, total: number, current?: string): void;
+  /** Shows the detected export type explicitly during the run. */
+  setProvider(provider: ProviderId): void;
   showResult(result: WorkflowResult): void;
   onCancel(handler: () => void): void;
   onSelect(handler: () => void): void;
@@ -31,6 +40,7 @@ const STATE_TEXT: Record<WorkflowState, string> = {
 
 /** Builds the UI projection and binds its control handlers. */
 export function initUi(doc: Document): Ui {
+  const providerLine = must<HTMLParagraphElement>(doc, "#provider-line");
   const stateLine = must<HTMLParagraphElement>(doc, "#state-line");
   const progressWrap = must<HTMLElement>(doc, "#progress-wrap");
   const progressBar = must<HTMLElement>(doc, "#progress-bar");
@@ -82,22 +92,36 @@ export function initUi(doc: Document): Ui {
         : `${done} of ${total}`;
     },
 
+    setProvider(provider) {
+      providerLine.textContent = `Detected export: ${PROVIDER_LABEL[provider]}`;
+      providerLine.classList.remove("hidden");
+    },
+
     showResult(result) {
-      detail.textContent = result.fatalMessage ?? "";
       if (result.state === "fatal") {
+        detail.textContent = result.fatalMessage ?? "";
         summary.classList.add("hidden");
         return;
       }
+      if (result.provider) {
+        providerLine.textContent = `Detected export: ${PROVIDER_LABEL[result.provider]}`;
+        providerLine.classList.remove("hidden");
+      }
+      detail.textContent = "";
       summary.classList.remove("hidden");
       summary.innerHTML = "";
       const table = doc.createElement("table");
-      const rows: Array<[string, string]> = [
+      const rows: Array<[string, string]> = [];
+      if (result.provider) {
+        rows.push(["Export type", PROVIDER_LABEL[result.provider]]);
+      }
+      rows.push(
         ["Total media", String(result.total)],
         ["Restored", String(result.ok)],
         ["Skipped (nothing to restore)", String(result.skipped)],
         ["Errors", String(result.errors)],
         ["Cancelled", String(result.cancelled)],
-      ];
+      );
       for (const [label, value] of rows) {
         const tr = doc.createElement("tr");
         const th = doc.createElement("th");

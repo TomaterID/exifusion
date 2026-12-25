@@ -25,6 +25,13 @@ import {
   detectMediaFamily,
   parseExistingPhotoMetadata,
 } from "../metadata/policy";
+import {
+  buildVideoReadArgs,
+  parseCurrentPhotoState,
+  parseCurrentVideoState,
+  photoNeedsWrite,
+  videoNeedsWrite,
+} from "../metadata/diff";
 import { formatReport } from "./report";
 
 export type WorkflowState =
@@ -62,6 +69,8 @@ export interface WorkflowResult {
 export interface WorkflowEvents {
   onState(state: WorkflowState): void;
   onProgress(done: number, total: number, current?: string): void;
+  /** Emitted once a supported export is detected, before scanning. */
+  onProvider?(provider: ProviderId): void;
 }
 
 export interface CancelToken {
@@ -135,11 +144,24 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
     if (meta.captureTime.state !== "present") {
       return { status: "skipped", message: "no capture time" };
     }
-    const args = buildVideoWriteArgs({
-      filePath: media.path,
-      captureTime: meta.captureTime.value,
-    });
-    return runWrite(host, args);
+    const req = { filePath: media.path, captureTime: meta.captureTime.value };
+
+    let videoRead;
+    try {
+      videoRead = await host.exifToolExec(buildVideoReadArgs(media.path));
+    } catch (e) {
+      return { status: "error", message: `ExifTool read failed: ${messageOf(e)}` };
+    }
+    if (videoRead.exitCode === -1) {
+      return { status: "cancel" };
+    }
+    if (hasError(videoRead.stderr)) {
+      return { status: "error", message: firstErrorLine(videoRead.stderr) };
+    }
+    if (!videoNeedsWrite(req, parseCurrentVideoState(videoRead.stdout))) {
+      return { status: "skipped", message: "metadata already up to date" };
+    }
+    return runWrite(host, buildVideoWriteArgs(req));
   }
 
   const family = detectMediaFamily(media.path);
@@ -160,8 +182,7 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
     return { status: "error", message: firstErrorLine(read.stderr) };
   }
   const existing = parseExistingPhotoMetadata(read.stdout);
-
-  const args = buildPhotoWriteArgs({
+  const req = {
     filePath: media.path,
     family,
     captureTime: meta.captureTime.state === "present" ? meta.captureTime.value : undefined,
@@ -169,8 +190,12 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
     description: meta.description,
     gps: meta.gps,
     now,
-  });
-  return runWrite(host, args);
+  };
+
+  if (!photoNeedsWrite(req, parseCurrentPhotoState(read.stdout))) {
+    return { status: "skipped", message: "metadata already up to date" };
+  }
+  return runWrite(host, buildPhotoWriteArgs(req));
 }
 
 async function runWrite(
@@ -290,6 +315,7 @@ async function runOnExport(
   provider: ProviderId,
   root: string,
 ): Promise<WorkflowResult> {
+  events.onProvider?.(provider);
   events.onState("scanning");
   const files = await listAllFiles(host, root);
   const jobs = buildJobs(provider, files);

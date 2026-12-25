@@ -3,19 +3,28 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   buildPhotoWriteArgs,
   buildReadExistingArgs,
+  buildVideoWriteArgs,
+  formatExifDateTime,
+  localOffsetMinutes,
   parseExistingPhotoMetadata,
 } from "../metadata/policy";
+import {
+  buildVideoReadArgs,
+  parseCurrentPhotoState,
+  parseCurrentVideoState,
+  photoNeedsWrite,
+  videoNeedsWrite,
+} from "../metadata/diff";
 import type { ExistingPhotoMetadata, PhotoFamily } from "../metadata/policy";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
 const exifPath = locateExifTool();
-const jpegFixture = path.join(repoRoot, "test", "integration", "media", "jpeg-plain.jpg");
+const mediaDir = path.join(repoRoot, "test", "integration", "media");
 
 const describeWithExif = exifPath ? describe : describe.skip;
 
@@ -62,10 +71,14 @@ function withTemp(fn: (dir: string) => void | Promise<void>): Promise<void> | vo
   return undefined;
 }
 
-function copyJpeg(dir: string, name: string): string {
+function copyFixture(dir: string, src: string, name: string): string {
   const dest = path.join(dir, name);
-  fs.copyFileSync(jpegFixture, dest);
+  fs.copyFileSync(path.join(mediaDir, src), dest);
   return dest;
+}
+
+function copyJpeg(dir: string, name: string): string {
+  return copyFixture(dir, "jpeg-plain.jpg", name);
 }
 
 const capture = new Date(Date.UTC(2024, 3, 18, 7, 49, 6));
@@ -211,8 +224,7 @@ describeWithExif("ExifTool integration (policy round-trip)", () => {
 
   it("PNG: writes Title and GPS and clears conflicting XMP GPS", () => {
     withTemp((dir) => {
-      const file = path.join(dir, "p.png");
-      fs.writeFileSync(file, makePng());
+      const file = copyFixture(dir, "png-plain.png", "p.png");
 
       const args = buildPhotoWriteArgs({
         filePath: file,
@@ -229,6 +241,80 @@ describeWithExif("ExifTool integration (policy round-trip)", () => {
       expect(rec["PNG:Title"]).toBe("PNG title");
       expect(rec["GPS:GPSLatitude"]).toBeCloseTo(26.2355);
       expect(rec["GPS:GPSAltitude"]).toBeCloseTo(42.4);
+    });
+  });
+
+  it("TIFF: restores capture date, offset, and description", () => {
+    withTemp((dir) => {
+      const file = copyFixture(dir, "tiff-plain.tif", "p.tif");
+      expect(run(["-overwrite_original", "-OffsetTimeOriginal=+03:00", file]).exitCode).toBe(0);
+      const existing = parseExistingPhotoMetadata(run(buildReadExistingArgs(file)).stdout);
+      expect(existing.offsetTimeOriginal).toBe("+03:00");
+
+      const args = buildPhotoWriteArgs({
+        filePath: file,
+        family: "tiff",
+        captureTime: capture,
+        existing,
+        description: { state: "present", value: "TIFF title" },
+        gps: { state: "absent" },
+        now,
+      });
+      expect(run(args).stderr).not.toContain("Error:");
+
+      const rec = readRecord(file, false);
+      expect(rec["ExifIFD:DateTimeOriginal"]).toBe("2024:04:18 10:49:06");
+      expect(rec["ExifIFD:OffsetTimeOriginal"]).toBe("+03:00");
+      expect(rec["IFD0:ImageDescription"]).toBe("TIFF title");
+    });
+  });
+
+  it("MP4: updates QuickTime and Apple key dates", () => {
+    withTemp((dir) => {
+      const file = copyFixture(dir, "video-plain.mp4", "v.mp4");
+
+      const args = buildVideoWriteArgs({ filePath: file, captureTime: capture });
+      expect(run(args).stderr).not.toContain("Error:");
+
+      const rec = readRecord(file, false);
+      const wall = formatExifDateTime(capture, localOffsetMinutes(capture));
+      expect(rec["QuickTime:CreateDate"]).toBe(wall);
+      expect(String(rec["Keys:CreationDate"] ?? "")).toContain(wall);
+    });
+  });
+
+  it("JPEG: a completed write reports no further changes needed", () => {
+    withTemp((dir) => {
+      const file = copyFixture(dir, "jpeg-plain.jpg", "p.jpg");
+      expect(run(["-overwrite_original", "-OffsetTimeOriginal=+03:00", file]).exitCode).toBe(0);
+
+      const existing = parseExistingPhotoMetadata(run(buildReadExistingArgs(file)).stdout);
+      const req = {
+        filePath: file,
+        family: "jpeg" as PhotoFamily,
+        captureTime: capture,
+        existing,
+        description: { state: "present" as const, value: "Title" },
+        gps: { state: "present" as const, value: { latitude: 26.2355, longitude: -80.0888333, altitude: 42.41580756013746 } },
+        now,
+      };
+      expect(run(buildPhotoWriteArgs(req)).stderr).not.toContain("Error:");
+
+      // A real subsequent run re-reads the now-updated metadata before diffing.
+      const after = parseExistingPhotoMetadata(run(buildReadExistingArgs(file)).stdout);
+      const current = parseCurrentPhotoState(run(buildReadExistingArgs(file)).stdout);
+      expect(photoNeedsWrite({ ...req, existing: after }, current)).toBe(false);
+    });
+  });
+
+  it("MP4: a completed write reports no further changes needed", () => {
+    withTemp((dir) => {
+      const file = copyFixture(dir, "video-plain.mp4", "v.mp4");
+      const req = { filePath: file, captureTime: capture };
+      expect(run(buildVideoWriteArgs(req)).stderr).not.toContain("Error:");
+
+      const current = parseCurrentVideoState(run(buildVideoReadArgs(file)).stdout);
+      expect(videoNeedsWrite(req, current)).toBe(false);
     });
   });
 
@@ -252,46 +338,3 @@ describeWithExif("ExifTool integration (policy round-trip)", () => {
   });
 });
 
-// Minimal valid 1x1 RGB PNG, constructed programmatically.
-function makePng(): Buffer {
-  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(1, 0); // width
-  ihdr.writeUInt32BE(1, 4); // height
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // color type: truecolor RGB
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-
-  const raw = Buffer.from([0, 255, 0, 0]); // filter byte + RGB pixel
-  const idat = deflateSync(raw);
-
-  return Buffer.concat([
-    signature,
-    chunk(Buffer.from("IHDR"), ihdr),
-    chunk(Buffer.from("IDAT"), idat),
-    chunk(Buffer.from("IEND"), Buffer.alloc(0)),
-  ]);
-}
-
-function chunk(type: Buffer, data: Buffer): Buffer {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length, 0);
-  const body = Buffer.concat([type, data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body) >>> 0, 0);
-  return Buffer.concat([len, body, crc]);
-}
-
-function crc32(buf: Buffer): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    crc ^= buf[i];
-    for (let bit = 0; bit < 8; bit++) {
-      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-    }
-  }
-  return crc ^ 0xffffffff;
-}
