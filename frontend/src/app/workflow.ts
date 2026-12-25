@@ -31,6 +31,7 @@ import {
   buildVideoWriteArgs,
   detectMediaFamily,
   parseExistingPhotoMetadata,
+  type PhotoWriteRequest,
 } from "../metadata/policy";
 import {
   buildVideoReadArgs,
@@ -224,6 +225,9 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
   if (changed.length === 0) {
     return { status: "skipped", message: "metadata already up to date" };
   }
+  if (isAvifJpeg(media.path)) {
+    return writeAvifAsJpeg(host, req, changed);
+  }
   const outcome = await runWrite(host, buildPhotoWriteArgs(req));
   return withChangedFields(outcome, changed);
 }
@@ -233,6 +237,47 @@ const FIELD_LABEL: Record<string, string> = {
   location: "location",
   title: "title",
 };
+
+/** True when the file has an .avif extension (Facebook mislabels JPEG bytes). */
+function isAvifJpeg(path: string): boolean {
+  return path.toLowerCase().endsWith(".avif");
+}
+
+/**
+ * Writes metadata into a Facebook ".avif" file whose bytes are actually JPEG.
+ *
+ * ExifTool detects the JPEG content on read, but keys the write format off the
+ * extension, so writing straight to the .avif fails with "Not a valid AVIF
+ * (looks more like a JPEG)". The workaround writes through a temporary .jpg
+ * sibling and then moves the result back over the original .avif, preserving
+ * the export's original filename.
+ */
+async function writeAvifAsJpeg(
+  host: NativeHost,
+  req: PhotoWriteRequest,
+  changed: string[],
+): Promise<ProcessOutcome> {
+  const tmp = `${req.filePath}.exifusion-tmp.jpg`;
+  try {
+    await host.copyFile(req.filePath, tmp);
+  } catch (e) {
+    return { status: "error", message: `copy failed: ${messageOf(e)}` };
+  }
+
+  const outcome = await runWrite(host, buildPhotoWriteArgs({ ...req, filePath: tmp }));
+  if (outcome.status !== "ok") {
+    await host.deleteFile(tmp).catch(() => {});
+    return outcome;
+  }
+
+  try {
+    await host.moveFile(tmp, req.filePath);
+  } catch (e) {
+    await host.deleteFile(tmp).catch(() => {});
+    return { status: "error", message: `replace failed: ${messageOf(e)}` };
+  }
+  return withChangedFields({ status: "ok" }, changed);
+}
 
 /** Appends the changed semantic fields to a successful write outcome. */
 function withChangedFields(outcome: ProcessOutcome, changed: string[]): ProcessOutcome {

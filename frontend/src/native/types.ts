@@ -52,6 +52,9 @@ export interface NativeHost {
   readTextFile(path: string): Promise<string>;
   writeTextFile(path: string, content: string): Promise<void>;
   stat(path: string): Promise<StatInfo>;
+  copyFile(src: string, dst: string): Promise<void>;
+  moveFile(src: string, dst: string): Promise<void>;
+  deleteFile(path: string): Promise<void>;
   exifToolExec(args: string[]): Promise<ExecResult>;
   exifToolCancel(): Promise<boolean>;
   selectDirectory(): Promise<string>;

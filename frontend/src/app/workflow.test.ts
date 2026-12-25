@@ -23,6 +23,9 @@ class FakeHost implements NativeHost {
   writeOverride: ExecResult | null = null;
   selectedDir: string | null = null;
   verResult: ExecResult = { exitCode: 0, stdout: "13.69", stderr: "" };
+  copied: Array<[string, string]> = [];
+  moved: Array<[string, string]> = [];
+  deleted: string[] = [];
 
   constructor(exeDir: string) {
     this.exeDir = exeDir;
@@ -61,6 +64,18 @@ class FakeHost implements NativeHost {
 
   async stat(path: string): Promise<StatInfo> {
     return { exists: this.fileContents.has(path), isDir: false, size: 0, modTimeMs: 0 };
+  }
+
+  async copyFile(src: string, dst: string): Promise<void> {
+    this.copied.push([src, dst]);
+  }
+
+  async moveFile(src: string, dst: string): Promise<void> {
+    this.moved.push([src, dst]);
+  }
+
+  async deleteFile(path: string): Promise<void> {
+    this.deleted.push(path);
   }
 
   async exifToolExec(args: string[]): Promise<ExecResult> {
@@ -210,6 +225,43 @@ describe("runWorkflow", () => {
     const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
     expect(result.state).toBe("fatal");
     expect(result.fatalMessage).toContain("ExifTool");
+  });
+
+  it("rewrites mislabeled .avif photos through a temporary .jpg", async () => {
+    const host = new FakeHost("C:\\fb");
+    const avif = "C:\\fb\\your_facebook_activity\\posts\\media\\album_a\\202.avif";
+    const albumJson = "C:\\fb\\your_facebook_activity\\posts\\album\\0.json";
+
+    host.setFiles([avif, albumJson]);
+    host.fileContents.set(
+      albumJson,
+      JSON.stringify({
+        name: "Album One",
+        photos: [
+          {
+            uri: "your_facebook_activity/posts/media/album_a/202.avif",
+            creation_timestamp: 1700001000,
+            description: "",
+          },
+        ],
+        cover_photo: null,
+        last_modified_timestamp: 0,
+        description: "",
+      }),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.provider).toBe("facebook");
+    expect(result.ok).toBe(1);
+    expect(result.errors).toBe(0);
+
+    const copied = host.copied.find(([src]) => src === avif);
+    expect(copied).toBeTruthy();
+    expect(copied![1]).toMatch(/\.jpg$/);
+    const writeArgs = host.execCalls.find((a) => a.includes("-overwrite_original"));
+    expect(writeArgs).toBeTruthy();
+    expect(writeArgs![writeArgs!.length - 1]).toBe(copied![1]);
+    expect(host.moved).toContainEqual([copied![1], avif]);
   });
 
   it("detects and processes a Facebook export, reporting changed fields", async () => {

@@ -10,6 +10,7 @@
 package filesystem
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -106,4 +107,52 @@ func (f *FS) Stat(path string) (bridge.StatInfo, error) {
 		Size:      info.Size(),
 		ModTimeMs: info.ModTime().UnixMilli(),
 	}, nil
+}
+
+// CopyFile copies the contents of src to dst, creating parent directories and
+// overwriting an existing dst. It streams the bytes, so it does not require
+// loading the whole file into memory.
+func (f *FS) CopyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+
+	if dir := filepath.Dir(dst); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+// MoveFile renames src to dst, replacing an existing dst. Both paths must be on
+// the same filesystem.
+func (f *FS) MoveFile(src, dst string) error {
+	return os.Rename(src, dst)
+}
+
+// DeleteFile removes a file. A missing path is treated as success so the
+// frontend can clean up best-effort without probing first.
+func (f *FS) DeleteFile(path string) error {
+	err := os.Remove(path)
+	if err != nil && os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }

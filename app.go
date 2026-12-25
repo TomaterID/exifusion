@@ -82,6 +82,23 @@ func (a *App) Stat(path string) (bridge.StatInfo, error) {
 	return a.fs.Stat(path)
 }
 
+// CopyFile copies a file, creating parent directories of dst. The frontend uses
+// it to stage a temporary sibling before writing mislabeled media.
+func (a *App) CopyFile(src string, dst string) error {
+	return a.fs.CopyFile(src, dst)
+}
+
+// MoveFile renames src to dst, replacing an existing dst. Both paths must be on
+// the same filesystem.
+func (a *App) MoveFile(src string, dst string) error {
+	return a.fs.MoveFile(src, dst)
+}
+
+// DeleteFile removes a file. A missing path is treated as success.
+func (a *App) DeleteFile(path string) error {
+	return a.fs.DeleteFile(path)
+}
+
 // ExifTool --------------------------------------------------------------
 
 // ExifToolExec runs the bundled ExifTool with the given arguments and no shell.

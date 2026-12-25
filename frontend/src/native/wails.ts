@@ -22,6 +22,9 @@ interface WailsBoundApp {
   ReadTextFile(path: string): Promise<string>;
   WriteTextFile(path: string, content: string): Promise<void>;
   Stat(path: string): Promise<StatInfo>;
+  CopyFile(src: string, dst: string): Promise<void>;
+  MoveFile(src: string, dst: string): Promise<void>;
+  DeleteFile(path: string): Promise<void>;
   ExifToolExec(args: string[]): Promise<ExecResult>;
   ExifToolCancel(): Promise<boolean>;
   SelectDirectory(): Promise<string>;
@@ -71,6 +74,18 @@ export class WailsNativeHost implements NativeHost {
 
   stat(path: string): Promise<StatInfo> {
     return this.app.Stat(path);
+  }
+
+  copyFile(src: string, dst: string): Promise<void> {
+    return this.app.CopyFile(src, dst);
+  }
+
+  moveFile(src: string, dst: string): Promise<void> {
+    return this.app.MoveFile(src, dst);
+  }
+
+  deleteFile(path: string): Promise<void> {
+    return this.app.DeleteFile(path);
   }
 
   exifToolExec(args: string[]): Promise<ExecResult> {
