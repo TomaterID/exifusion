@@ -1,0 +1,28 @@
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/wailsjs/
+frontend/node_modules/
+frontend/package.json.md5
+*.log
+
+# Go build artifacts
+bin/
+build/bin/
+build/appicon.png
+build/windows/
+*.exe
+*.test
+__debug_bin*
+
+# Packaging artifacts
+build/staging/
+build/release/
+dist/
+
+# Third-party distribution cache (pinned ExifTool)
+build/downloads/
+
+# OS noise
+Thumbs.db
+.DS_Store

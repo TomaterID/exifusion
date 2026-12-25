@@ -1,0 +1,32 @@
+{
+  "title": "IMG_0245.jpeg",
+  "description": "Anna and Maria on the lake",
+  "imageViews": "13",
+  "creationTime": {
+    "timestamp": "1795430456",
+    "formatted": "Nov 23, 2026, 10:40:56 AM UTC"
+  },
+  "photoTakenTime": {
+    "timestamp": "805221055",
+    "formatted": "Jul 8, 1995, 4:30:55 PM UTC"
+  },
+  "geoData": {
+    "latitude": 0.0,
+    "longitude": 0.0,
+    "altitude": 0.0,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "people": [{
+    "name": "Anna"
+  }, {
+    "name": "Maria"
+  }],
+  "url": "https://photos.google.com/photo/AF1QipPTG70NF4A1Y3JLtjrTObuQGDnSGbF868oevgra",
+  "googlePhotosOrigin": {
+    "webUpload": {
+      "computerUpload": {
+      }
+    }
+  }
+}

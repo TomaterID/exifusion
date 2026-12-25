@@ -1,0 +1,145 @@
+:root {
+  --bg: #121214;
+  --panel: #1c1c20;
+  --border: #2c2c32;
+  --text: #e6e6eb;
+  --muted: #9a9aa3;
+  --accent: #4f8cff;
+  --ok: #35c06e;
+  --warn: #d9a13c;
+  --error: #e05a5a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+#app {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 24px 20px 32px;
+}
+
+header h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+}
+
+.tagline {
+  margin: 0 0 20px;
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.state {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.detail {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.progress {
+  margin: 12px 0 4px;
+}
+
+.progress-bar {
+  height: 8px;
+  background: var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.progress-bar::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.progress-text {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 9px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.btn:hover {
+  border-color: var(--accent);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn-warn {
+  color: var(--warn);
+}
+
+#summary table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+
+#summary td,
+#summary th {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+#summary .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fatal {
+  color: var(--error);
+}
+
+.ok {
+  color: var(--ok);
+}

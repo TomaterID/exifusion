@@ -1,0 +1,7 @@
+{
+  "exiftool": {
+    "version": "13.69",
+    "url": "https://exiftool.org/exiftool-13.69_64.zip",
+    "sha256": "76a88a7bc13b0235b2d01f633cfb7964536ea9fe0dbafc2382a382b7d52d1c04"
+  }
+}

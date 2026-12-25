@@ -1,0 +1,215 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildPhotoWriteArgs,
+  buildReadExistingArgs,
+  buildVideoWriteArgs,
+  formatExifDateTime,
+  formatOffset,
+  parseExistingPhotoMetadata,
+  parseOffset,
+  type ExistingPhotoMetadata,
+} from "./policy";
+
+const capture = new Date(Date.UTC(2024, 3, 18, 7, 49, 6)); // 2024-04-18T07:49:06Z
+const now = new Date(Date.UTC(2026, 11, 22, 12, 0, 0, 123));
+
+const baseExisting: ExistingPhotoMetadata = {
+  hasXmp: false,
+  hasSubSecTimeOriginal: false,
+  hasTimeZoneOffset: false,
+  hasFullGpsTimestampPair: false,
+  hasXPTitle: false,
+};
+
+describe("offset helpers", () => {
+  it("parses and formats signed offsets", () => {
+    expect(parseOffset("+03:00")).toBe(180);
+    expect(parseOffset("-05:30")).toBe(-330);
+    expect(parseOffset("+0300")).toBe(180);
+    expect(parseOffset("garbage")).toBeNull();
+    expect(formatOffset(180)).toBe("+03:00");
+    expect(formatOffset(-330)).toBe("-05:30");
+  });
+
+  it("formats an instant in a chosen offset", () => {
+    expect(formatExifDateTime(capture, 180)).toBe("2024:04:18 10:49:06");
+    expect(formatExifDateTime(capture, -330)).toBe("2024:04:18 02:19:06");
+  });
+});
+
+describe("buildPhotoWriteArgs", () => {
+  it("writes capture time, filesystem dates, and the change marker", () => {
+    const args = buildPhotoWriteArgs({
+      filePath: "C:\\p.jpg",
+      family: "jpeg",
+      captureTime: capture,
+      existing: { ...baseExisting, offsetTimeOriginal: "+03:00" },
+      description: { state: "absent" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(args[0]).toBe("-overwrite_original");
+    expect(args).toContain("-DateTimeOriginal=2024:04:18 10:49:06");
+    expect(args).toContain("-OffsetTimeOriginal=+03:00");
+    expect(args).toContain("-FileCreateDate=2024:04:18 10:49:06+03:00");
+    expect(args).toContain("-FileModifyDate=2024:04:18 10:49:06+03:00");
+    expect(args).toContain("-EXIF:Software=Exifusion");
+    expect(args[args.length - 1]).toBe("C:\\p.jpg");
+  });
+
+  it("writes subseconds only when they already exist", () => {
+    const withSub = buildPhotoWriteArgs({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: capture,
+      existing: { ...baseExisting, hasSubSecTimeOriginal: true, offsetTimeOriginal: "+03:00" },
+      description: { state: "absent" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(withSub).toContain("-SubSecTimeOriginal=000");
+
+    const withoutSub = buildPhotoWriteArgs({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: capture,
+      existing: { ...baseExisting, offsetTimeOriginal: "+03:00" },
+      description: { state: "absent" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(withoutSub).not.toContain("-SubSecTimeOriginal=000");
+  });
+
+  it("removes TimeZoneOffset and full GPS timestamp pairs", () => {
+    const args = buildPhotoWriteArgs({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: capture,
+      existing: {
+        ...baseExisting,
+        hasTimeZoneOffset: true,
+        hasFullGpsTimestampPair: true,
+        offsetTimeOriginal: "+03:00",
+      },
+      description: { state: "absent" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(args).toContain("-TimeZoneOffset=");
+    expect(args).toContain("-GPSDateStamp=");
+    expect(args).toContain("-GPSTimeStamp=");
+  });
+
+  it("updates XMP dates only when XMP already exists", () => {
+    const withXmp = buildPhotoWriteArgs({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: capture,
+      existing: { ...baseExisting, hasXmp: true, offsetTimeOriginal: "+03:00" },
+      description: { state: "absent" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(withXmp).toContain("-XMP-exif:DateTimeOriginal=2024-04-18T10:49:06");
+  });
+
+  it("writes title/description tags for a non-empty description", () => {
+    const args = buildPhotoWriteArgs({
+      filePath: "p.png",
+      family: "png",
+      captureTime: undefined,
+      existing: { ...baseExisting, hasXPTitle: true },
+      description: { state: "present", value: "Hello" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(args).toContain("-XMP-dc:Title=Hello");
+    expect(args).toContain("-XMP-dc:Description=Hello");
+    expect(args).toContain("-EXIF:ImageDescription=Hello");
+    expect(args).toContain("-EXIF:XPTitle=Hello");
+    expect(args).toContain("-PNG:Title=Hello");
+  });
+
+  it("does not clear existing metadata for an empty description", () => {
+    const args = buildPhotoWriteArgs({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: undefined,
+      existing: baseExisting,
+      description: { state: "empty" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(args.filter((a) => a.includes("Title") || a.includes("Description"))).toEqual([]);
+  });
+
+  it("writes GPS with a below-sea-level reference and clears XMP GPS", () => {
+    const args = buildPhotoWriteArgs({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: undefined,
+      existing: baseExisting,
+      description: { state: "absent" },
+      gps: { state: "present", value: { latitude: -33.7, longitude: 118.1, altitude: -9.786 } },
+      now,
+    });
+    expect(args).toContain("-GPSLatitude=33.7");
+    expect(args).toContain("-GPSLatitudeRef=S");
+    expect(args).toContain("-GPSLongitudeRef=E");
+    expect(args).toContain("-GPSAltitude=9.786");
+    expect(args).toContain("-GPSAltitudeRef#=1");
+    expect(args).toContain("-XMP:GPSLatitude=");
+  });
+});
+
+describe("buildVideoWriteArgs", () => {
+  it("updates QuickTime, Apple key, and filesystem dates", () => {
+    const args = buildVideoWriteArgs({ filePath: "v.mp4", captureTime: capture });
+    expect(args).toContain("-QuickTime:CreateDate=2024:04:18 10:49:06");
+    expect(args).toContain("-Keys:CreationDate=2024:04:18 10:49:06");
+    expect(args).toContain("-FileModifyDate=2024:04:18 10:49:06+03:00");
+  });
+});
+
+describe("parseExistingPhotoMetadata", () => {
+  it("reads flags and the existing offset from ExifTool JSON", () => {
+    const stdout = JSON.stringify([
+      {
+        "EXIF:OffsetTimeOriginal": "+03:00",
+        "EXIF:SubSecTimeOriginal": "123",
+        "EXIF:TimeZoneOffset": "+03:00",
+        "EXIF:GPSDateStamp": "2024:04:18",
+        "EXIF:GPSTimeStamp": "07:49:06",
+        "EXIF:XPTitle": "T",
+        "XMP:Title": "T",
+        "XMP:Description": "D",
+      },
+    ]);
+    const meta = parseExistingPhotoMetadata(stdout);
+    expect(meta.hasXmp).toBe(true);
+    expect(meta.hasSubSecTimeOriginal).toBe(true);
+    expect(meta.hasTimeZoneOffset).toBe(true);
+    expect(meta.hasFullGpsTimestampPair).toBe(true);
+    expect(meta.hasXPTitle).toBe(true);
+    expect(meta.offsetTimeOriginal).toBe("+03:00");
+  });
+
+  it("treats a partial GPS timestamp pair as not removable", () => {
+    const stdout = JSON.stringify([{ "EXIF:GPSDateStamp": "2024:04:18" }]);
+    expect(parseExistingPhotoMetadata(stdout).hasFullGpsTimestampPair).toBe(false);
+  });
+
+  it("returns an empty snapshot for invalid JSON", () => {
+    expect(parseExistingPhotoMetadata("not json").hasXmp).toBe(false);
+  });
+});
+
+describe("buildReadExistingArgs", () => {
+  it("reads the tags the policy depends on", () => {
+    const args = buildReadExistingArgs("p.jpg");
+    expect(args).toContain("-json");
+    expect(args).toContain("-XMP:all");
+    expect(args[args.length - 1]).toBe("p.jpg");
+  });
+});

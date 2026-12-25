@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+import type {
+  EnvInfo,
+  ExecResult,
+  FileEntry,
+  FilePage,
+  NativeHost,
+  StatInfo,
+} from "../native/types";
+import {
+  createCancelToken,
+  runWorkflow,
+  type WorkflowState,
+} from "./workflow";
+
+class FakeHost implements NativeHost {
+  exeDir: string;
+  entries: FileEntry[] = [];
+  fileContents = new Map<string, string>();
+  written = new Map<string, string>();
+  execCalls: string[][] = [];
+  existing = new Map<string, string>();
+  writeOverride: ExecResult | null = null;
+  selectedDir: string | null = null;
+  verResult: ExecResult = { exitCode: 0, stdout: "13.69", stderr: "" };
+
+  constructor(exeDir: string) {
+    this.exeDir = exeDir;
+  }
+
+  setFiles(paths: string[]): void {
+    this.entries = paths.map((p) => ({
+      path: p,
+      name: p.split(/[\\/]/).pop() ?? p,
+      isDir: false,
+      size: 0,
+      modTimeMs: 0,
+    }));
+  }
+
+  async getEnv(): Promise<EnvInfo> {
+    return { args: [], executableDir: this.exeDir, platform: "windows" };
+  }
+
+  async listFiles(dir: string, _offset = 0, _limit = 0): Promise<FilePage> {
+    const items = this.entries.filter((e) => e.path.startsWith(dir));
+    return { items, next: items.length, done: true };
+  }
+
+  async readTextFile(path: string): Promise<string> {
+    const content = this.fileContents.get(path);
+    if (content === undefined) {
+      throw new Error(`no such file: ${path}`);
+    }
+    return content;
+  }
+
+  async writeTextFile(path: string, content: string): Promise<void> {
+    this.written.set(path, content);
+  }
+
+  async stat(path: string): Promise<StatInfo> {
+    return { exists: this.fileContents.has(path), isDir: false, size: 0, modTimeMs: 0 };
+  }
+
+  async exifToolExec(args: string[]): Promise<ExecResult> {
+    this.execCalls.push(args);
+    if (args[0] === "-ver") {
+      return this.verResult;
+    }
+    if (args.includes("-XMP:all")) {
+      const path = args[args.length - 1];
+      return { exitCode: 0, stdout: this.existing.get(path) ?? "[]", stderr: "" };
+    }
+    return this.writeOverride ?? { exitCode: 0, stdout: "", stderr: "" };
+  }
+
+  async exifToolCancel(): Promise<boolean> {
+    return true;
+  }
+
+  async selectDirectory(): Promise<string> {
+    return this.selectedDir ?? "";
+  }
+
+  async openPath(_path: string): Promise<void> {}
+
+  async quit(): Promise<void> {}
+}
+
+function googleSidecar(timestamp: string, description?: string): string {
+  return JSON.stringify({
+    title: "x.jpg",
+    description: description ?? "",
+    photoTakenTime: { timestamp, formatted: "..." },
+    geoData: { latitude: 0, longitude: 0, altitude: 0, latitudeSpan: 0, longitudeSpan: 0 },
+  });
+}
+
+function eventsRecorder() {
+  const states: WorkflowState[] = [];
+  const progress: Array<[number, number, string?]> = [];
+  return {
+    states,
+    progress,
+    events: {
+      onState: (s: WorkflowState) => states.push(s),
+      onProgress: (d: number, t: number, c?: string) => progress.push([d, t, c]),
+    },
+  };
+}
+
+describe("runWorkflow", () => {
+  it("auto-detects a Google export, processes it, and writes a report", async () => {
+    const host = new FakeHost("C:\\export");
+    const media = "C:\\export\\Takeout\\Google Photos\\Photos from 2024\\IMG_0001.jpg";
+    host.setFiles([media, `${media}.supplemental-metadata.json`]);
+    host.fileContents.set(
+      `${media}.supplemental-metadata.json`,
+      googleSidecar("1713426546", "Hello"),
+    );
+
+    const rec = eventsRecorder();
+    const result = await runWorkflow(host, rec.events, createCancelToken(), {});
+
+    expect(result.state).toBe("completed");
+    expect(result.ok).toBe(1);
+    expect(result.total).toBe(1);
+    expect(result.provider).toBe("google");
+    expect(result.reportPath).toBe("C:\\export\\Exifusion-report.txt");
+    expect(host.written.has("C:\\export\\Exifusion-report.txt")).toBe(true);
+    expect(rec.states).toContain("initializing");
+    expect(rec.states).toContain("scanning");
+    expect(rec.states).toContain("processing");
+    expect(rec.states[rec.states.length - 1]).toBe("completed");
+  });
+
+  it("opens the folder picker when auto-detection fails", async () => {
+    const host = new FakeHost("C:\\other");
+    host.setFiles([]);
+    const media = "C:\\takeout\\Takeout\\Google Photos\\Photos from 2010\\IMG_0004.jpg";
+    host.selectedDir = "C:\\takeout";
+    host.setFiles([media, `${media}.supplemental-metadata.json`]);
+    host.fileContents.set(
+      `${media}.supplemental-metadata.json`,
+      googleSidecar("1293397980"),
+    );
+
+    const rec = eventsRecorder();
+    const result = await runWorkflow(host, rec.events, createCancelToken(), {});
+
+    expect(rec.states).toContain("selecting");
+    expect(result.state).toBe("completed");
+    expect(result.exportRoot).toBe("C:\\takeout");
+  });
+
+  it("skips media with nothing to restore", async () => {
+    const host = new FakeHost("C:\\export");
+    const media = "C:\\export\\Takeout\\Google Photos\\Photos from 2010\\IMG_0004.jpg";
+    host.setFiles([media, `${media}.supplemental-metadata.json`]);
+    // No capture time, empty description, zero geoData.
+    host.fileContents.set(
+      `${media}.supplemental-metadata.json`,
+      JSON.stringify({ description: "" }),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.skipped).toBe(1);
+    expect(result.ok).toBe(0);
+  });
+
+  it("classifies a failed ExifTool write as an error", async () => {
+    const host = new FakeHost("C:\\export");
+    const media = "C:\\export\\Takeout\\Google Photos\\Photos from 2024\\IMG_0001.jpg";
+    host.setFiles([media, `${media}.supplemental-metadata.json`]);
+    host.fileContents.set(
+      `${media}.supplemental-metadata.json`,
+      googleSidecar("1713426546", "Hello"),
+    );
+    host.writeOverride = { exitCode: 0, stdout: "", stderr: "Error: boom" };
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.errors).toBe(1);
+    expect(result.ok).toBe(0);
+  });
+
+  it("marks remaining files cancelled after a cancel outcome", async () => {
+    const host = new FakeHost("C:\\export");
+    const a = "C:\\export\\Takeout\\Google Photos\\Photos from 2016\\IMG_0002.jpg";
+    const b = "C:\\export\\Takeout\\Google Photos\\Photos from 2016\\IMG_0003.jpg";
+    host.setFiles([
+      a,
+      `${a}.supplemental-metadata.json`,
+      b,
+      `${b}.supplemental-metadata.json`,
+    ]);
+    host.fileContents.set(`${a}.supplemental-metadata.json`, googleSidecar("1462662513"));
+    host.fileContents.set(`${b}.supplemental-metadata.json`, googleSidecar("1462673179"));
+    host.writeOverride = { exitCode: -1, stdout: "", stderr: "" };
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.cancelled).toBe(2);
+    expect(result.state).toBe("completed");
+  });
+
+  it("fails fast when ExifTool is unavailable", async () => {
+    const host = new FakeHost("C:\\export");
+    host.verResult = { exitCode: 1, stdout: "", stderr: "not found" };
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.state).toBe("fatal");
+    expect(result.fatalMessage).toContain("ExifTool");
+  });
+});

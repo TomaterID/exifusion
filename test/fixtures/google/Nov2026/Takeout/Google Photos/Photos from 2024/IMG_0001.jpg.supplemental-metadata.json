@@ -1,0 +1,34 @@
+{
+  "title": "IMG_0001.jpg",
+  "description": "",
+  "imageViews": "8",
+  "creationTime": {
+    "timestamp": "1794915176",
+    "formatted": "Nov 17, 2026, 11:32:56 AM UTC"
+  },
+  "photoTakenTime": {
+    "timestamp": "1713426546",
+    "formatted": "Apr 18, 2024, 7:49:06 AM UTC"
+  },
+  "geoData": {
+    "latitude": 1.3020083,
+    "longitude": 103.8840333,
+    "altitude": 5.208343505859375,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "geoDataExif": {
+    "latitude": 1.3020083,
+    "longitude": 103.8840333,
+    "altitude": 5.208343505859375,
+    "latitudeSpan": 0.0,
+    "longitudeSpan": 0.0
+  },
+  "url": "https://photos.google.com/photo/AF1QipP4cwRt0-TnTTB5SCo1TQ_-TQeC5AQ3qCFMgAgy",
+  "googlePhotosOrigin": {
+    "webUpload": {
+      "computerUpload": {
+      }
+    }
+  }
+}

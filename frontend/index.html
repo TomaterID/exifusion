@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Exifusion</title>
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <main id="app">
+      <header>
+        <h1>Exifusion</h1>
+        <p class="tagline">Put your cloud-export metadata back into your photos and videos.</p>
+      </header>
+
+      <section id="status" class="panel">
+        <p id="state-line" class="state">Initializing…</p>
+        <div id="progress-wrap" class="progress hidden">
+          <div id="progress-bar" class="progress-bar"></div>
+          <p id="progress-text" class="progress-text"></p>
+        </div>
+        <p id="detail" class="detail"></p>
+      </section>
+
+      <section id="summary" class="panel hidden"></section>
+
+      <section id="controls" class="controls hidden">
+        <button id="btn-select" class="btn hidden">Choose folder</button>
+        <button id="btn-cancel" class="btn btn-warn hidden">Cancel</button>
+        <button id="btn-report" class="btn hidden">Open report</button>
+        <button id="btn-close" class="btn btn-primary hidden">Close</button>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
