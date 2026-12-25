@@ -211,4 +211,51 @@ describe("runWorkflow", () => {
     expect(result.state).toBe("fatal");
     expect(result.fatalMessage).toContain("ExifTool");
   });
+
+  it("detects and processes a Facebook export, reporting changed fields", async () => {
+    const host = new FakeHost("C:\\fb");
+    const photo = "C:\\fb\\your_facebook_activity\\posts\\media\\album_a\\101.jpg";
+    const video = "C:\\fb\\your_facebook_activity\\posts\\media\\videos\\404.mp4";
+    const albumJson = "C:\\fb\\your_facebook_activity\\posts\\album\\0.json";
+    const videosJson = "C:\\fb\\your_facebook_activity\\posts\\your_videos.json";
+
+    host.setFiles([photo, video, albumJson, videosJson]);
+    host.fileContents.set(
+      albumJson,
+      JSON.stringify({
+        name: "Album One",
+        photos: [
+          {
+            uri: "your_facebook_activity/posts/media/album_a/101.jpg",
+            creation_timestamp: 1700000000,
+            description: "Зимние забавы",
+          },
+        ],
+        cover_photo: null,
+        last_modified_timestamp: 0,
+        description: "",
+      }),
+    );
+    host.fileContents.set(
+      videosJson,
+      JSON.stringify({
+        videos_v2: [
+          {
+            uri: "your_facebook_activity/posts/media/videos/404.mp4",
+            creation_timestamp: 1700003000,
+            description: "День рождения",
+          },
+        ],
+      }),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.provider).toBe("facebook");
+    expect(result.total).toBe(2);
+    expect(result.ok).toBe(2);
+
+    const okItems = result.items.filter((i) => i.status === "ok");
+    expect(okItems[0].message).toContain("title");
+    expect(okItems[0].message).toContain("capture date");
+  });
 });

@@ -12,6 +12,13 @@ import type { FileEntry, NativeHost } from "../native/types";
 import { listAllFiles } from "../native/listing";
 import { detectProvider } from "../providers/detect";
 import { matchGoogleSidecars, parseGoogleSidecar } from "../providers/google";
+import {
+  facebookJsonPaths,
+  matchFacebookMedia,
+  mergeEntries,
+  parseFacebookJson,
+  type FacebookEntry,
+} from "../providers/facebook";
 import type {
   MediaFile,
   MediaKind,
@@ -29,8 +36,8 @@ import {
   buildVideoReadArgs,
   parseCurrentPhotoState,
   parseCurrentVideoState,
-  photoNeedsWrite,
-  videoNeedsWrite,
+  photoChangedFields,
+  videoChangedFields,
 } from "../metadata/diff";
 import { formatReport } from "./report";
 
@@ -120,18 +127,37 @@ export function hasWork(meta: NormalizedMetadata, kind: MediaKind): boolean {
   );
 }
 
+/** Reads the Facebook JSON files, merges their entries, and matches media. */
+async function buildFacebookJobs(host: NativeHost, files: FileEntry[]): Promise<MediaFile[]> {
+  const entries: FacebookEntry[] = [];
+  for (const path of facebookJsonPaths(files)) {
+    try {
+      entries.push(...parseFacebookJson(await host.readTextFile(path)));
+    } catch {
+      // An unreadable JSON is skipped; its media simply will not be matched.
+    }
+  }
+  return matchFacebookMedia(files, mergeEntries(entries));
+}
+
 interface ProcessOutcome {
   status: "ok" | "skipped" | "error" | "cancel";
   message?: string;
 }
 
 async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOutcome> {
+  // Facebook metadata is pre-parsed and merged at the scanning stage; Google
+  // metadata lives in a per-media sidecar that must be read here.
   let meta: NormalizedMetadata;
-  try {
-    const text = await host.readTextFile(media.sidecarPath ?? "");
-    meta = parseGoogleSidecar(text);
-  } catch (e) {
-    return { status: "error", message: `cannot read sidecar: ${messageOf(e)}` };
+  if (media.metadata) {
+    meta = media.metadata;
+  } else {
+    try {
+      const text = await host.readTextFile(media.sidecarPath ?? "");
+      meta = parseGoogleSidecar(text);
+    } catch (e) {
+      return { status: "error", message: `cannot read sidecar: ${messageOf(e)}` };
+    }
   }
 
   if (!hasWork(meta, media.kind)) {
@@ -158,10 +184,12 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
     if (hasError(videoRead.stderr)) {
       return { status: "error", message: firstErrorLine(videoRead.stderr) };
     }
-    if (!videoNeedsWrite(req, parseCurrentVideoState(videoRead.stdout))) {
+    const changed = videoChangedFields(req, parseCurrentVideoState(videoRead.stdout));
+    if (changed.length === 0) {
       return { status: "skipped", message: "metadata already up to date" };
     }
-    return runWrite(host, buildVideoWriteArgs(req));
+    const outcome = await runWrite(host, buildVideoWriteArgs(req));
+    return withChangedFields(outcome, changed);
   }
 
   const family = detectMediaFamily(media.path);
@@ -192,10 +220,26 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
     now,
   };
 
-  if (!photoNeedsWrite(req, parseCurrentPhotoState(read.stdout))) {
+  const changed = photoChangedFields(req, parseCurrentPhotoState(read.stdout));
+  if (changed.length === 0) {
     return { status: "skipped", message: "metadata already up to date" };
   }
-  return runWrite(host, buildPhotoWriteArgs(req));
+  const outcome = await runWrite(host, buildPhotoWriteArgs(req));
+  return withChangedFields(outcome, changed);
+}
+
+const FIELD_LABEL: Record<string, string> = {
+  date: "capture date",
+  location: "location",
+  title: "title",
+};
+
+/** Appends the changed semantic fields to a successful write outcome. */
+function withChangedFields(outcome: ProcessOutcome, changed: string[]): ProcessOutcome {
+  if (outcome.status === "ok" && changed.length > 0) {
+    return { ...outcome, message: changed.map((f) => FIELD_LABEL[f] ?? f).join(", ") };
+  }
+  return outcome;
 }
 
 async function runWrite(
@@ -318,7 +362,9 @@ async function runOnExport(
   events.onProvider?.(provider);
   events.onState("scanning");
   const files = await listAllFiles(host, root);
-  const jobs = buildJobs(provider, files);
+  const jobs = provider === "google"
+    ? buildJobs(provider, files)
+    : await buildFacebookJobs(host, files);
   if (jobs.length === 0) {
     result.fatalMessage = "No media with metadata sidecars were found.";
     events.onState("fatal");
@@ -343,7 +389,7 @@ async function runOnExport(
         result.cancelled++;
         break;
       case "ok":
-        result.items.push({ path: jobs[i].path, status: "ok" });
+        result.items.push({ path: jobs[i].path, status: "ok", message: outcome.message });
         result.ok++;
         break;
       case "skipped":

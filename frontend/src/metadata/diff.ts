@@ -91,43 +91,72 @@ export function parseCurrentVideoState(stdout: string): CurrentVideoState {
   };
 }
 
-/** True when the primary photo fields Tonfotos reads would change. */
-export function photoNeedsWrite(req: PhotoWriteRequest, current: CurrentPhotoState): boolean {
+/**
+ * Returns the semantic photo fields a write would change: "date", "location",
+ * and "title". Service tags (Software, ModifyDate, file dates) are never
+ * reported. The result drives both the no-op skip and the report message.
+ */
+export function photoChangedFields(req: PhotoWriteRequest, current: CurrentPhotoState): string[] {
+  const changed: string[] = [];
+
   if (req.captureTime) {
     const offset = resolveOffsetMinutes(req.captureTime, req.existing);
-    if (current.dateTimeOriginal !== formatExifDateTime(req.captureTime, offset)) return true;
-    if (current.offsetTimeOriginal !== formatOffset(offset)) return true;
+    if (
+      current.dateTimeOriginal !== formatExifDateTime(req.captureTime, offset) ||
+      current.offsetTimeOriginal !== formatOffset(offset)
+    ) {
+      changed.push("date");
+    }
   }
 
   if (req.gps.state === "present") {
     const wanted = req.gps.value;
-    if (!current.gps) return true;
-    if (!close(current.gps.latitude, wanted.latitude)) return true;
-    if (!close(current.gps.longitude, wanted.longitude)) return true;
-    if (!close(current.gps.altitude, wanted.altitude)) return true;
-    if (current.hasXmpGps) return true;
+    if (
+      !current.gps ||
+      !close(current.gps.latitude, wanted.latitude) ||
+      !close(current.gps.longitude, wanted.longitude) ||
+      !close(current.gps.altitude, wanted.altitude) ||
+      current.hasXmpGps
+    ) {
+      changed.push("location");
+    }
   }
 
   if (req.description.state === "present") {
     const wanted = req.description.value;
-    if (current.imageDescription !== wanted) return true;
-    if (current.xmpTitle !== wanted) return true;
-    if (current.xmpDescription !== wanted) return true;
-    if (req.existing.hasXPTitle && current.xpTitle !== wanted) return true;
-    if (req.family === "png" && current.pngTitle !== wanted) return true;
+    if (
+      current.imageDescription !== wanted ||
+      current.xmpTitle !== wanted ||
+      current.xmpDescription !== wanted ||
+      (req.existing.hasXPTitle && current.xpTitle !== wanted) ||
+      (req.family === "png" && current.pngTitle !== wanted)
+    ) {
+      changed.push("title");
+    }
   }
 
-  return false;
+  return changed;
+}
+
+/** True when the primary photo fields Tonfotos reads would change. */
+export function photoNeedsWrite(req: PhotoWriteRequest, current: CurrentPhotoState): boolean {
+  return photoChangedFields(req, current).length > 0;
+}
+
+/** Returns "date" when a video write would change the dates Tonfotos reads. */
+export function videoChangedFields(req: VideoWriteRequest, current: CurrentVideoState): string[] {
+  const wall = formatExifDateTime(req.captureTime, localOffsetMinutes(req.captureTime));
+  // Tonfotos prioritizes the Apple key when reading; the QuickTime container
+  // date is only a fallback.
+  const alreadyCorrect =
+    (current.keysCreationDate !== undefined && current.keysCreationDate.includes(wall)) ||
+    (current.quickTimeCreateDate !== undefined && current.quickTimeCreateDate === wall);
+  return alreadyCorrect ? [] : ["date"];
 }
 
 /** True when the video dates Tonfotos reads would change. */
 export function videoNeedsWrite(req: VideoWriteRequest, current: CurrentVideoState): boolean {
-  const wall = formatExifDateTime(req.captureTime, localOffsetMinutes(req.captureTime));
-  // Tonfotos prioritizes the Apple key when reading; the QuickTime container
-  // date is only a fallback.
-  if (current.keysCreationDate !== undefined && current.keysCreationDate.includes(wall)) return false;
-  if (current.quickTimeCreateDate !== undefined && current.quickTimeCreateDate === wall) return false;
-  return true;
+  return videoChangedFields(req, current).length > 0;
 }
 
 function close(a: number, b: number): boolean {

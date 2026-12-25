@@ -44,7 +44,10 @@ export interface MediaFile {
   path: string;
   provider: ProviderId;
   kind: MediaKind;
+  /** Google: the per-media sidecar JSON next to the media. */
   sidecarPath?: string;
+  /** Facebook: metadata pre-parsed from the merged export JSONs. */
+  metadata?: NormalizedMetadata;
 }
 
 /** Shortcut for a present value. */

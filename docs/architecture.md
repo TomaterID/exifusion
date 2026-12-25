@@ -58,6 +58,20 @@ Only `Exifusion.exe` sits at the top level alongside supporting directories.
 
 Provider, metadata, and workflow modules never import DOM or Wails bindings.
 
+## Providers
+
+- **Google Takeout** — structural detection of `Takeout/Google Photos`, current
+  `*.supplemental-metadata.json` sidecars, JSON parsing/normalization. A
+  non-empty `description` becomes a Title; fully-zero `geoData` means "no
+  change"; `taken` date comes from `photoTakenTime`.
+- **Facebook** — structural detection of `your_facebook_activity`. Media
+  metadata is merged across `posts/album/*.json`,
+  `your_uncategorized_photos.json`, `your_videos.json`, and the posts timeline
+  by media `uri`. Capture date is `taken_timestamp` falling back to
+  `creation_timestamp`; the `description` caption (repaired from Facebook's
+  broken UTF-8-as-Latin-1 encoding) becomes a Title. Facebook exports no
+  location data.
+
 ## Workflow
 
 ```text

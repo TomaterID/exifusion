@@ -35,11 +35,13 @@ No installation, no account, no upload, no command line.
 | Provider | Export format | Status |
 |---|---|---|
 | Google Takeout | `*.supplemental-metadata.json` sidecars (current) | ✅ Supported |
-| Facebook | — | Planned — no fixture yet |
+| Facebook | `your_facebook_activity/posts/*.json` (albums, photos, videos, posts) | ✅ Supported |
 | iCloud | — | Planned — no fixture yet |
 
-Facebook and iCloud are intentionally not listed as supported until real,
-anonymized fixtures and tests exist.
+Facebook metadata is merged across the album, uncategorized-photos, videos,
+and posts JSON files by media path. Facebook captions are restored as titles;
+the export carries no location data. iCloud is intentionally not listed as
+supported until a real, anonymized fixture and tests exist.
 
 ## Restored metadata
 

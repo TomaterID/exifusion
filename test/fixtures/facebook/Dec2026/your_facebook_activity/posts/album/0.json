@@ -1,0 +1,52 @@
+{
+  "name": "Album One",
+  "photos": [
+    {
+      "uri": "your_facebook_activity/posts/media/album_a/101.jpg",
+      "creation_timestamp": 1700000000,
+      "media_metadata": {
+        "photo_metadata": {
+          "exif_data": [
+            {
+              "upload_ip": "203.0.113.1"
+            }
+          ]
+        }
+      },
+      "title": "Album One",
+      "description": "\\u00d0\\u0097\\u00d0\\u00b8\\u00d0\\u00bc\\u00d0\\u00bd\\u00d0\\u00b8\\u00d0\\u00b5\\u0020\\u00d0\\u00b7\\u00d0\\u00b0\\u00d0\\u00b1\\u00d0\\u00b0\\u00d0\\u00b2\\u00d1\\u008b\\u0020\\u00d0\\u00bd\\u00d0\\u00b0\\u0020\\u00d0\\u00bb\\u00d1\\u0083\\u00d0\\u00b6\\u00d0\\u00b0\\u00d0\\u00b9\\u00d0\\u00ba\\u00d0\\u00b5"
+    },
+    {
+      "uri": "your_facebook_activity/posts/media/album_a/202.avif",
+      "creation_timestamp": 1700001000,
+      "media_metadata": {
+        "photo_metadata": {
+          "exif_data": [
+            {
+              "upload_ip": "203.0.113.2"
+            }
+          ]
+        }
+      },
+      "title": "Album One",
+      "description": ""
+    }
+  ],
+  "cover_photo": {
+    "uri": "your_facebook_activity/posts/media/album_a/101.jpg",
+    "creation_timestamp": 1700000000,
+    "media_metadata": {
+      "photo_metadata": {
+        "exif_data": [
+          {
+            "upload_ip": "203.0.113.1"
+          }
+        ]
+      }
+    },
+    "title": "Album One",
+    "description": "\\u00d0\\u0097\\u00d0\\u00b8\\u00d0\\u00bc\\u00d0\\u00bd\\u00d0\\u00b8\\u00d0\\u00b5\\u0020\\u00d0\\u00b7\\u00d0\\u00b0\\u00d0\\u00b1\\u00d0\\u00b0\\u00d0\\u00b2\\u00d1\\u008b\\u0020\\u00d0\\u00bd\\u00d0\\u00b0\\u0020\\u00d0\\u00bb\\u00d1\\u0083\\u00d0\\u00b6\\u00d0\\u00b0\\u00d0\\u00b9\\u00d0\\u00ba\\u00d0\\u00b5"
+  },
+  "last_modified_timestamp": 1700001000,
+  "description": ""
+}

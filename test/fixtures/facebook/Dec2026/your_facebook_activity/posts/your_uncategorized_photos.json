@@ -1,0 +1,18 @@
+{
+  "other_photos_v2": [
+    {
+      "uri": "your_facebook_activity/posts/media/your_posts/303.jpg",
+      "creation_timestamp": 1700002000,
+      "media_metadata": {
+        "photo_metadata": {
+          "exif_data": [
+            {
+              "upload_ip": "203.0.113.3",
+              "taken_timestamp": 1699999000
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

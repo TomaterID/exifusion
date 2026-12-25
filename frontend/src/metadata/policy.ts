@@ -26,6 +26,10 @@ export function detectMediaFamily(path: string): MediaFamily | null {
       return "png";
     case "heic":
     case "heif":
+    case "avif":
+      // Facebook exports sometimes label JPEG bytes with an .avif extension.
+      // The photo args are identical for every non-PNG family, and ExifTool
+      // detects the real format by content, so "heic" is safe for both.
       return "heic";
     case "tif":
     case "tiff":
