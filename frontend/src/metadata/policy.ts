@@ -71,6 +71,14 @@ export interface VideoWriteRequest {
   captureTime: Date;
 }
 
+/** Descriptions longer than this are stored as a Comment, not a Caption. */
+export const COMMENT_THRESHOLD = 100;
+
+/** True when a description is long enough to be stored as a Comment. */
+export function isComment(description: string): boolean {
+  return description.length > COMMENT_THRESHOLD;
+}
+
 /** ExifTool read command for existing photo metadata. */
 export function buildReadExistingArgs(path: string): string[] {
   return [
@@ -91,7 +99,9 @@ export function buildReadExistingArgs(path: string): string[] {
     "-EXIF:GPSLongitudeRef",
     "-EXIF:ImageDescription",
     "-EXIF:XPTitle",
+    "-EXIF:XPComment",
     "-PNG:Title",
+    "-PNG:Description",
     "-Composite:GPSAltitude",
     "-XMP:all",
     path,
@@ -182,7 +192,9 @@ export function buildPhotoWriteArgs(req: PhotoWriteRequest): string[] {
     }
 
     const fileDate = `${wall}${offsetStr}`;
-    args.push(`-FileCreateDate=${fileDate}`, `-FileModifyDate=${fileDate}`);
+    // Creation date mirrors the capture date; modification date is left to
+    // ExifTool's default so it reflects the actual rewrite time.
+    args.push(`-FileCreateDate=${fileDate}`);
   }
 
   if (req.gps.state === "present") {
@@ -191,7 +203,11 @@ export function buildPhotoWriteArgs(req: PhotoWriteRequest): string[] {
   }
 
   if (req.description.state === "present") {
-    pushTitleArgs(args, req.family, req.existing.hasXPTitle, req.description.value);
+    if (isComment(req.description.value)) {
+      pushCommentArgs(args, req.family, req.description.value);
+    } else {
+      pushTitleArgs(args, req.family, req.existing.hasXPTitle, req.description.value);
+    }
     embeddedChange = true;
   }
 
@@ -225,7 +241,6 @@ export function buildVideoWriteArgs(req: VideoWriteRequest): string[] {
     `-QuickTime:MediaModifyDate=${wall}`,
     `-Keys:CreationDate=${wall}`,
     `-FileCreateDate=${fileDate}`,
-    `-FileModifyDate=${fileDate}`,
     req.filePath,
   ];
 }
@@ -262,6 +277,16 @@ function pushTitleArgs(
   }
   if (family === "png") {
     args.push(`-PNG:Title=${description}`);
+  }
+}
+
+function pushCommentArgs(args: string[], family: PhotoFamily, description: string): void {
+  args.push(
+    `-XMP-acdsee:notes=${description}`,
+    `-EXIF:XPComment=${description}`,
+  );
+  if (family === "png") {
+    args.push(`-PNG:Description=${description}`);
   }
 }
 

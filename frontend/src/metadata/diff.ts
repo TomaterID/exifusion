@@ -13,6 +13,7 @@
 import type { GpsData } from "../model/types";
 import {
   formatExifDateTime,
+  isComment,
   localOffsetMinutes,
   resolveOffsetMinutes,
   type PhotoWriteRequest,
@@ -32,6 +33,9 @@ export interface CurrentPhotoState {
   xmpDescription?: string;
   xpTitle?: string;
   pngTitle?: string;
+  xpComment?: string;
+  xmpAcdseeNotes?: string;
+  pngDescription?: string;
 }
 
 /** Current embedded values relevant to the video policy. */
@@ -76,6 +80,9 @@ export function parseCurrentPhotoState(stdout: string): CurrentPhotoState {
   state.xmpDescription = str(get(rec, "XMP-dc", "Description"));
   state.xpTitle = str(get(rec, "IFD0", "XPTitle"));
   state.pngTitle = str(get(rec, "PNG", "Title"));
+  state.xpComment = str(get(rec, "IFD0", "XPComment"));
+  state.xmpAcdseeNotes = str(get(rec, "XMP-acdsee", "Notes"));
+  state.pngDescription = str(get(rec, "PNG", "Description"));
   return state;
 }
 
@@ -124,7 +131,15 @@ export function photoChangedFields(req: PhotoWriteRequest, current: CurrentPhoto
 
   if (req.description.state === "present") {
     const wanted = req.description.value;
-    if (
+    if (isComment(wanted)) {
+      if (
+        current.xpComment !== wanted ||
+        current.xmpAcdseeNotes !== wanted ||
+        (req.family === "png" && current.pngDescription !== wanted)
+      ) {
+        changed.push("comment");
+      }
+    } else if (
       current.imageDescription !== wanted ||
       current.xmpTitle !== wanted ||
       current.xmpDescription !== wanted ||

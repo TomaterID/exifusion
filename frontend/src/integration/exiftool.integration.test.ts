@@ -222,6 +222,42 @@ describeWithExif("ExifTool integration (policy round-trip)", () => {
     });
   });
 
+  it("JPEG: a long description is stored as a Comment and is idempotent", () => {
+    withTemp((dir) => {
+      const file = copyJpeg(dir, "p.jpg");
+      const long = "Long caption ".repeat(12); // 144 characters
+
+      const args = buildPhotoWriteArgs({
+        filePath: file,
+        family: "jpeg",
+        captureTime: undefined,
+        existing: emptyExisting,
+        description: { state: "present", value: long },
+        gps: { state: "absent" },
+        now,
+      });
+      expect(run(args).stderr).not.toContain("Error:");
+
+      const rec = readRecord(file);
+      expect(rec["IFD0:XPComment"]).toBe(long);
+      expect(rec["XMP-acdsee:Notes"]).toBe(long);
+      expect(rec["IFD0:ImageDescription"]).toBeUndefined();
+
+      const after = parseExistingPhotoMetadata(run(buildReadExistingArgs(file)).stdout);
+      const current = parseCurrentPhotoState(run(buildReadExistingArgs(file)).stdout);
+      const req = {
+        filePath: file,
+        family: "jpeg" as PhotoFamily,
+        captureTime: undefined,
+        existing: after,
+        description: { state: "present" as const, value: long },
+        gps: { state: "absent" as const },
+        now,
+      };
+      expect(photoNeedsWrite(req, current)).toBe(false);
+    });
+  });
+
   it("PNG: writes Title and GPS and clears conflicting XMP GPS", () => {
     withTemp((dir) => {
       const file = copyFixture(dir, "png-plain.png", "p.png");

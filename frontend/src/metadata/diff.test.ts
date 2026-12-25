@@ -87,6 +87,13 @@ describe("photoNeedsWrite", () => {
     expect(photoNeedsWrite(r, matchedState({ imageDescription: "Old", xmpTitle: "Hello", xmpDescription: "Hello" }))).toBe(true);
   });
 
+  it("compares long descriptions against Comment fields", () => {
+    const long = "z".repeat(101);
+    const r = req({ description: { state: "present", value: long } });
+    expect(photoNeedsWrite(r, matchedState({ xpComment: long, xmpAcdseeNotes: long }))).toBe(false);
+    expect(photoNeedsWrite(r, matchedState({ xpComment: "short", xmpAcdseeNotes: long }))).toBe(true);
+  });
+
   it("does not require a write for an empty description", () => {
     expect(photoNeedsWrite(req({ description: { state: "empty" } }), matchedState({ imageDescription: "KEEP" }))).toBe(false);
   });
@@ -124,7 +131,7 @@ describe("videoNeedsWrite", () => {
 });
 
 describe("parseCurrentPhotoState", () => {
-  it("extracts date, GPS, and title fields from ExifTool JSON", () => {
+  it("extracts date, GPS, title, and comment fields from ExifTool JSON", () => {
     const state = parseCurrentPhotoState(
       JSON.stringify([
         {
@@ -135,11 +142,17 @@ describe("parseCurrentPhotoState", () => {
           "Composite:GPSAltitude": 5.208343498,
           "IFD0:ImageDescription": "Hello",
           "XMP-dc:Title": "Hello",
+          "IFD0:XPComment": "Note",
+          "XMP-acdsee:Notes": "Note",
+          "PNG:Description": "D",
         },
       ]),
     );
     expect(state.dateTimeOriginal).toBe("2024:04:18 10:49:06");
     expect(state.gps?.latitude).toBeCloseTo(1.3020083);
     expect(state.imageDescription).toBe("Hello");
+    expect(state.xpComment).toBe("Note");
+    expect(state.xmpAcdseeNotes).toBe("Note");
+    expect(state.pngDescription).toBe("D");
   });
 });

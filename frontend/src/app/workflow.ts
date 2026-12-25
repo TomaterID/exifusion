@@ -236,6 +236,7 @@ const FIELD_LABEL: Record<string, string> = {
   date: "capture date",
   location: "location",
   title: "title",
+  comment: "comment",
 };
 
 /** True when the file has an .avif extension (Facebook mislabels JPEG bytes). */

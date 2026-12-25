@@ -62,15 +62,27 @@ Provider, metadata, and workflow modules never import DOM or Wails bindings.
 
 - **Google Takeout** — structural detection of `Takeout/Google Photos`, current
   `*.supplemental-metadata.json` sidecars, JSON parsing/normalization. A
-  non-empty `description` becomes a Title; fully-zero `geoData` means "no
-  change"; `taken` date comes from `photoTakenTime`.
+  non-empty `description` becomes a Title (or a Comment when longer than 100
+  characters); fully-zero `geoData` means "no change"; `taken` date comes from
+  `photoTakenTime`.
 - **Facebook** — structural detection of `your_facebook_activity`. Media
   metadata is merged across `posts/album/*.json`,
   `your_uncategorized_photos.json`, `your_videos.json`, and the posts timeline
   by media `uri`. Capture date is `taken_timestamp` falling back to
   `creation_timestamp`; the `description` caption (repaired from Facebook's
-  broken UTF-8-as-Latin-1 encoding) becomes a Title. Facebook exports no
-  location data.
+  broken UTF-8-as-Latin-1 encoding) becomes a Title or, when longer than 100
+  characters, a Comment. Facebook exports no location data.
+
+## Metadata policy
+
+- A non-empty caption is written as a **Title** (`XMP-dc:Title`/`Description`,
+  `EXIF:ImageDescription`/`XPTitle`, PNG `Title`). Captions longer than 100
+  characters are written as a **Comment** (`XMP-acdsee:Notes`,
+  `EXIF:XPComment`, PNG `Description`) instead, matching Tonfotos semantics.
+- A rewrite is triggered only when a primary Tonfotos-read field would change;
+  ride-along cleanups and filesystem dates never trigger a write on their own.
+- When a capture date is restored, the file creation date mirrors the capture
+  date while the modification date is left to the actual rewrite time.
 
 ## Workflow
 

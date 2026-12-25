@@ -53,6 +53,9 @@ export function initUi(doc: Document): Ui {
   const btnReport = must<HTMLButtonElement>(doc, "#btn-report");
   const btnClose = must<HTMLButtonElement>(doc, "#btn-close");
 
+  let startedAt = 0;
+  let activeState: WorkflowState = "initializing";
+
   function setControlsVisible(showSelect: boolean, showCancel: boolean, showReport: boolean, showClose: boolean) {
     toggle(btnSelect, showSelect);
     toggle(btnCancel, showCancel);
@@ -63,6 +66,7 @@ export function initUi(doc: Document): Ui {
 
   return {
     setState(state) {
+      activeState = state;
       stateLine.textContent = STATE_TEXT[state];
       stateLine.classList.remove("fatal", "ok");
       if (state === "fatal") {
@@ -76,6 +80,7 @@ export function initUi(doc: Document): Ui {
         progressText.textContent = "";
       }
       if (state === "processing") {
+        startedAt = Date.now();
         setControlsVisible(false, true, false, false);
       } else if (state === "completed") {
         setControlsVisible(false, false, true, true);
@@ -90,6 +95,12 @@ export function initUi(doc: Document): Ui {
       progressText.textContent = current
         ? `${done} of ${total} — ${current}`
         : `${done} of ${total}`;
+      if (activeState === "processing") {
+        const eta = estimateEta(startedAt, done, total);
+        stateLine.textContent = eta
+          ? `${STATE_TEXT.processing.replace(/…$/, "")} — ${eta}`
+          : STATE_TEXT.processing;
+      }
     },
 
     setProvider(provider) {
@@ -154,6 +165,30 @@ export function initUi(doc: Document): Ui {
       btnClose.addEventListener("click", handler);
     },
   };
+}
+
+/** Estimates remaining processing time from the per-item average so far. */
+export function estimateEta(startedAt: number, done: number, total: number, now = Date.now()): string | null {
+  if (startedAt <= 0 || done <= 0 || done >= total) {
+    return null;
+  }
+  const elapsed = now - startedAt;
+  if (elapsed <= 0) {
+    return null;
+  }
+  const remaining = (elapsed / done) * (total - done);
+  return formatEta(remaining);
+}
+
+/** Formats a millisecond duration as a short "time left" label. */
+export function formatEta(ms: number): string {
+  const sec = Math.max(1, Math.round(ms / 1000));
+  if (sec < 60) {
+    return "less than a minute left";
+  }
+  const min = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return rem > 0 ? `~${min} min ${rem} s left` : `~${min} min left`;
 }
 
 function must<T extends HTMLElement>(doc: Document, selector: string): T {

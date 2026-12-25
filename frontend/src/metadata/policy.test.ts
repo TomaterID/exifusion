@@ -38,7 +38,7 @@ describe("offset helpers", () => {
 });
 
 describe("buildPhotoWriteArgs", () => {
-  it("writes capture time, filesystem dates, and the change marker", () => {
+  it("writes capture time, creation date, and the change marker", () => {
     const args = buildPhotoWriteArgs({
       filePath: "C:\\p.jpg",
       family: "jpeg",
@@ -52,7 +52,7 @@ describe("buildPhotoWriteArgs", () => {
     expect(args).toContain("-DateTimeOriginal=2024:04:18 10:49:06");
     expect(args).toContain("-OffsetTimeOriginal=+03:00");
     expect(args).toContain("-FileCreateDate=2024:04:18 10:49:06+03:00");
-    expect(args).toContain("-FileModifyDate=2024:04:18 10:49:06+03:00");
+    expect(args.some((a) => a.startsWith("-FileModifyDate"))).toBe(false);
     expect(args).toContain("-EXIF:Software=Exifusion");
     expect(args[args.length - 1]).toBe("C:\\p.jpg");
   });
@@ -131,6 +131,38 @@ describe("buildPhotoWriteArgs", () => {
     expect(args).toContain("-PNG:Title=Hello");
   });
 
+  it("writes a long description as a Comment, not a Caption", () => {
+    const long = "x".repeat(101);
+    const args = buildPhotoWriteArgs({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: undefined,
+      existing: baseExisting,
+      description: { state: "present", value: long },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(args).toContain(`-XMP-acdsee:notes=${long}`);
+    expect(args).toContain(`-EXIF:XPComment=${long}`);
+    expect(args).not.toContain(`-XMP-dc:Title=${long}`);
+    expect(args).not.toContain(`-EXIF:ImageDescription=${long}`);
+  });
+
+  it("writes a long PNG description to PNG Description", () => {
+    const long = "y".repeat(150);
+    const args = buildPhotoWriteArgs({
+      filePath: "p.png",
+      family: "png",
+      captureTime: undefined,
+      existing: baseExisting,
+      description: { state: "present", value: long },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(args).toContain(`-PNG:Description=${long}`);
+    expect(args).not.toContain(`-PNG:Title=${long}`);
+  });
+
   it("does not clear existing metadata for an empty description", () => {
     const args = buildPhotoWriteArgs({
       filePath: "p.jpg",
@@ -164,11 +196,12 @@ describe("buildPhotoWriteArgs", () => {
 });
 
 describe("buildVideoWriteArgs", () => {
-  it("updates QuickTime, Apple key, and filesystem dates", () => {
+  it("updates QuickTime, Apple key, and creation date", () => {
     const args = buildVideoWriteArgs({ filePath: "v.mp4", captureTime: capture });
     expect(args).toContain("-QuickTime:CreateDate=2024:04:18 10:49:06");
     expect(args).toContain("-Keys:CreationDate=2024:04:18 10:49:06");
-    expect(args).toContain("-FileModifyDate=2024:04:18 10:49:06+03:00");
+    expect(args).toContain("-FileCreateDate=2024:04:18 10:49:06+03:00");
+    expect(args.some((a) => a.startsWith("-FileModifyDate"))).toBe(false);
   });
 });
 
