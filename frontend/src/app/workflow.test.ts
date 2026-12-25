@@ -26,6 +26,7 @@ class FakeHost implements NativeHost {
   copied: Array<[string, string]> = [];
   moved: Array<[string, string]> = [];
   deleted: string[] = [];
+  listCalls: Array<[string, number, number]> = [];
 
   constructor(exeDir: string) {
     this.exeDir = exeDir;
@@ -45,7 +46,8 @@ class FakeHost implements NativeHost {
     return { args: [], executableDir: this.exeDir, platform: "windows" };
   }
 
-  async listFiles(dir: string, _offset = 0, _limit = 0): Promise<FilePage> {
+  async listFiles(dir: string, offset = 0, limit = 0): Promise<FilePage> {
+    this.listCalls.push([dir, offset, limit]);
     const items = this.entries.filter((e) => e.path.startsWith(dir));
     return { items, next: items.length, done: true };
   }
@@ -309,5 +311,37 @@ describe("runWorkflow", () => {
     const okItems = result.items.filter((i) => i.status === "ok");
     expect(okItems[0].message).toContain("title");
     expect(okItems[0].message).toContain("capture date");
+  });
+
+  it("scans the auto-detected root exactly once", async () => {
+    const host = new FakeHost("C:\\export");
+    const media = "C:\\export\\Takeout\\Google Photos\\Photos from 2024\\IMG_0001.jpg";
+    host.setFiles([media, `${media}.supplemental-metadata.json`]);
+    host.fileContents.set(
+      `${media}.supplemental-metadata.json`,
+      googleSidecar("1713426546", "Hello"),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+
+    expect(result.state).toBe("completed");
+    expect(host.listCalls).toEqual([["C:\\export", 0, 0]]);
+  });
+
+  it("does not rescan an explicit root during processing", async () => {
+    const host = new FakeHost("C:\\elsewhere");
+    const media = "C:\\takeout\\Takeout\\Google Photos\\Photos from 2010\\IMG_0004.jpg";
+    host.setFiles([media, `${media}.supplemental-metadata.json`]);
+    host.fileContents.set(
+      `${media}.supplemental-metadata.json`,
+      googleSidecar("1293397980"),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {
+      root: "C:\\takeout",
+    });
+
+    expect(result.state).toBe("completed");
+    expect(host.listCalls).toEqual([["C:\\takeout", 0, 0]]);
   });
 });

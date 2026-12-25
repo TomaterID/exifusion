@@ -366,7 +366,7 @@ export async function runWorkflow(
     }
     result.provider = provider;
     result.exportRoot = root;
-    return runOnExport(host, events, token, opts, result, provider, root);
+    return runOnExport(host, events, token, opts, result, provider, files);
   }
 
   const exeFiles = await listAllFiles(host, env.executableDir);
@@ -374,7 +374,7 @@ export async function runWorkflow(
   if (provider) {
     result.provider = provider;
     result.exportRoot = env.executableDir;
-    return runOnExport(host, events, token, opts, result, provider, env.executableDir);
+    return runOnExport(host, events, token, opts, result, provider, exeFiles);
   }
 
   events.onState("selecting");
@@ -393,7 +393,7 @@ export async function runWorkflow(
   }
   result.provider = provider;
   result.exportRoot = picked;
-  return runOnExport(host, events, token, opts, result, provider, picked);
+  return runOnExport(host, events, token, opts, result, provider, files);
 }
 
 async function runOnExport(
@@ -403,11 +403,10 @@ async function runOnExport(
   opts: WorkflowOptions,
   result: WorkflowResult,
   provider: ProviderId,
-  root: string,
+  files: FileEntry[],
 ): Promise<WorkflowResult> {
   events.onProvider?.(provider);
   events.onState("scanning");
-  const files = await listAllFiles(host, root);
   const jobs = provider === "google"
     ? buildJobs(provider, files)
     : await buildFacebookJobs(host, files);
