@@ -151,6 +151,38 @@ describeWithExif("ExifTool integration (policy round-trip)", () => {
     });
   });
 
+  it("JPEG: Facebook GPS without altitude preserves an existing altitude/ref", () => {
+    withTemp((dir) => {
+      const file = copyJpeg(dir, "p.jpg");
+      // Seed an altitude and its reference, as if a previous run set them.
+      expect(run(["-overwrite_original", "-GPSAltitude=123.45", "-GPSAltitudeRef#=0", file]).stderr).not.toContain("Error:");
+
+      const before = readRecord(file);
+      expect(before["GPS:GPSAltitude"]).toBeCloseTo(123.45);
+      expect(before["GPS:GPSAltitudeRef"]).toBe(0);
+
+      const existing = parseExistingPhotoMetadata(run(buildReadExistingArgs(file)).stdout);
+      const args = buildPhotoWriteArgs({
+        filePath: file,
+        family: "jpeg",
+        captureTime: undefined,
+        existing,
+        description: { state: "absent" },
+        gps: { state: "present", value: { latitude: 12.345678, longitude: -98.765432 } },
+        now,
+      });
+      expect(run(args).stderr).not.toContain("Error:");
+
+      const rec = readRecord(file);
+      expect(rec["GPS:GPSLatitude"]).toBeCloseTo(12.345678);
+      expect(rec["GPS:GPSLatitudeRef"]).toBe("N");
+      expect(rec["GPS:GPSLongitude"]).toBeCloseTo(98.765432);
+      expect(rec["GPS:GPSLongitudeRef"]).toBe("W");
+      expect(rec["GPS:GPSAltitude"]).toBeCloseTo(123.45);
+      expect(rec["GPS:GPSAltitudeRef"]).toBe(0);
+    });
+  });
+
   it("JPEG: an empty description does not clear existing metadata", () => {
     withTemp((dir) => {
       const file = copyJpeg(dir, "p.jpg");

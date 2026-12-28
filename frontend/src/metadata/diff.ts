@@ -62,15 +62,17 @@ export function parseCurrentPhotoState(stdout: string): CurrentPhotoState {
 
   const latitudeRaw = num(get(rec, "GPS", "GPSLatitude"));
   const longitudeRaw = num(get(rec, "GPS", "GPSLongitude"));
-  const altitude = num(get(rec, "Composite", "GPSAltitude")); // signed
-  if (latitudeRaw !== undefined && longitudeRaw !== undefined && altitude !== undefined) {
-    // EXIF stores latitude/longitude as positive values plus N/S, E/W refs;
-    // Composite:GPSAltitude already carries the sign.
+  if (latitudeRaw !== undefined && longitudeRaw !== undefined) {
+    // EXIF stores latitude/longitude as positive values plus N/S, E/W refs.
     state.gps = {
       latitude: str(get(rec, "GPS", "GPSLatitudeRef")) === "S" ? -latitudeRaw : latitudeRaw,
       longitude: str(get(rec, "GPS", "GPSLongitudeRef")) === "W" ? -longitudeRaw : longitudeRaw,
-      altitude,
     };
+    // Composite:GPSAltitude already carries the sign; absent when not set.
+    const altitude = num(get(rec, "Composite", "GPSAltitude"));
+    if (altitude !== undefined) {
+      state.gps.altitude = altitude;
+    }
   }
 
   state.hasXmpGps = Object.keys(rec).some((key) => key.startsWith("XMP") && key.includes("GPS"));
@@ -118,11 +120,16 @@ export function photoChangedFields(req: PhotoWriteRequest, current: CurrentPhoto
 
   if (req.gps.state === "present") {
     const wanted = req.gps.value;
+    // Altitude is compared only when the desired value defines one: Facebook
+    // supplies no altitude, so an existing altitude must not force a rewrite.
+    const altitudeMatches =
+      wanted.altitude === undefined ||
+      (current.gps?.altitude !== undefined && close(current.gps.altitude, wanted.altitude));
     if (
       !current.gps ||
       !close(current.gps.latitude, wanted.latitude) ||
       !close(current.gps.longitude, wanted.longitude) ||
-      !close(current.gps.altitude, wanted.altitude) ||
+      !altitudeMatches ||
       current.hasXmpGps
     ) {
       changed.push("location");

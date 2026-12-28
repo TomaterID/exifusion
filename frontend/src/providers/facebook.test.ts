@@ -20,6 +20,10 @@ describe("isFacebookExport", () => {
     expect(isFacebookExport(["C:\\export\\your_facebook_activity\\posts\\x.json"])).toBe(true);
   });
 
+  it("detects the your_activity_across_facebook root", () => {
+    expect(isFacebookExport(["C:\\export\\your_activity_across_facebook\\posts\\x.json"])).toBe(true);
+  });
+
   it("rejects unrelated folders", () => {
     expect(isFacebookExport(["C:\\export\\Takeout\\Google Photos\\x.jpg"])).toBe(false);
   });
@@ -39,6 +43,16 @@ describe("facebookJsonPaths", () => {
     expect(paths).toHaveLength(4);
     expect(paths.every((p) => p.includes("posts"))).toBe(true);
     expect(paths.some((p) => p.endsWith("check-ins.json"))).toBe(false);
+  });
+
+  it("selects metadata JSONs under the second current root", () => {
+    const files = [
+      file("C:\\e\\your_activity_across_facebook\\posts\\album\\0.json"),
+      file("C:\\e\\your_activity_across_facebook\\posts\\your_uncategorized_photos.json"),
+      file("C:\\e\\your_activity_across_facebook\\posts\\your_videos.json"),
+      file("C:\\e\\your_activity_across_facebook\\posts\\your_posts__check_ins__photos_and_videos_1.json"),
+    ];
+    expect(facebookJsonPaths(files)).toHaveLength(4);
   });
 });
 
@@ -123,6 +137,93 @@ describe("parseFacebookJson", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0].captureTime).toEqual(new Date(1699998000 * 1000));
   });
+
+  it("extracts GPS from the exact photo exif_data[0] path", () => {
+    const entries = parseFacebookJson(
+      JSON.stringify({
+        other_photos_v2: [
+          {
+            uri: `${MEDIA}/your_posts/303.jpg`,
+            creation_timestamp: 1700002000,
+            media_metadata: {
+              photo_metadata: {
+                exif_data: [{ taken_timestamp: 1699999000, latitude: 12.345678, longitude: -98.765432 }],
+              },
+            },
+          },
+        ],
+      }),
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0].gps).toEqual({ latitude: 12.345678, longitude: -98.765432 });
+    expect(entries[0].gps).not.toHaveProperty("altitude");
+  });
+
+  it("rejects out-of-range or non-numeric Facebook GPS", () => {
+    const invalid = [
+      { latitude: 91, longitude: 0 },
+      { latitude: -91, longitude: 0 },
+      { latitude: 0, longitude: 181 },
+      { latitude: 0, longitude: -181 },
+      { latitude: "12", longitude: 34 },
+      { latitude: 12, longitude: "34" },
+      { latitude: NaN, longitude: 0 },
+      { latitude: Infinity, longitude: 0 },
+    ];
+    for (const gps of invalid) {
+      const entries = parseFacebookJson(
+        JSON.stringify({
+          other_photos_v2: [
+            {
+              uri: `${MEDIA}/your_posts/303.jpg`,
+              media_metadata: { photo_metadata: { exif_data: [{ taken_timestamp: 1, ...gps }] } },
+            },
+          ],
+        }),
+      );
+      expect(entries[0].gps).toBeUndefined();
+    }
+  });
+
+  it("treats a partial GPS pair as absent", () => {
+    const latOnly = parseFacebookJson(
+      JSON.stringify({
+        other_photos_v2: [
+          {
+            uri: `${MEDIA}/your_posts/303.jpg`,
+            media_metadata: { photo_metadata: { exif_data: [{ taken_timestamp: 1, latitude: 12.345678 }] } },
+          },
+        ],
+      }),
+    );
+    expect(latOnly[0].gps).toBeUndefined();
+
+    const lonOnly = parseFacebookJson(
+      JSON.stringify({
+        other_photos_v2: [
+          {
+            uri: `${MEDIA}/your_posts/303.jpg`,
+            media_metadata: { photo_metadata: { exif_data: [{ taken_timestamp: 1, longitude: -98.765432 }] } },
+          },
+        ],
+      }),
+    );
+    expect(lonOnly[0].gps).toBeUndefined();
+  });
+
+  it("keeps (0,0) as a valid Facebook GPS pair", () => {
+    const entries = parseFacebookJson(
+      JSON.stringify({
+        other_photos_v2: [
+          {
+            uri: `${MEDIA}/your_posts/303.jpg`,
+            media_metadata: { photo_metadata: { exif_data: [{ taken_timestamp: 1, latitude: 0, longitude: 0 }] } },
+          },
+        ],
+      }),
+    );
+    expect(entries[0].gps).toEqual({ latitude: 0, longitude: 0 });
+  });
 });
 
 describe("mergeEntries", () => {
@@ -143,6 +244,17 @@ describe("mergeEntries", () => {
     const entry = merged.get(`${MEDIA}/album_a/101.jpg`.toLowerCase())!;
     expect(entry.description).toBe("Зимние забавы");
     expect(entry.captureTime).toEqual(new Date(1700000000 * 1000));
+  });
+
+  it("fills GPS from the richer duplicate", () => {
+    const merged = mergeEntries([
+      { uri: `${MEDIA}/album_a/101.jpg`, kind: "photo" },
+      { uri: `${MEDIA}/album_a/101.jpg`, kind: "photo", gps: { latitude: 1.5, longitude: 2.5 } },
+    ]);
+    expect(merged.get(`${MEDIA}/album_a/101.jpg`.toLowerCase())!.gps).toEqual({
+      latitude: 1.5,
+      longitude: 2.5,
+    });
   });
 });
 
@@ -188,5 +300,22 @@ describe("matchFacebookMedia", () => {
     expect(jobs[0].metadata?.description).toEqual({ state: "present", value: "Зимние забавы" });
     expect(jobs[1].metadata?.description).toEqual({ state: "empty" });
     expect(jobs[2].kind).toBe("video");
+  });
+
+  it("attaches Facebook GPS without altitude", () => {
+    const entries = mergeEntries([
+      {
+        uri: `${MEDIA}/your_posts/303.jpg`,
+        kind: "photo",
+        captureTime: new Date(1699999000 * 1000),
+        gps: { latitude: 12.345678, longitude: -98.765432 },
+      },
+    ]);
+    const jobs = matchFacebookMedia([file(`C:\\export\\${MEDIA}/your_posts/303.jpg`)], entries);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].metadata?.gps).toEqual({
+      state: "present",
+      value: { latitude: 12.345678, longitude: -98.765432 },
+    });
   });
 });

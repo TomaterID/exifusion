@@ -251,14 +251,20 @@ function pushGpsArgs(args: string[], gps: GpsData): void {
     `-GPSLatitudeRef=${gps.latitude >= 0 ? "N" : "S"}`,
     `-GPSLongitude=${Math.abs(gps.longitude)}`,
     `-GPSLongitudeRef=${gps.longitude >= 0 ? "E" : "W"}`,
-    `-GPSAltitude=${Math.abs(gps.altitude)}`,
-    `-GPSAltitudeRef#=${gps.altitude >= 0 ? "0" : "1"}`,
-    // Conflicting XMP GPS must go, matching Tonfotos (also for PNG).
+    // Conflicting XMP GPS latitude/longitude must go, matching Tonfotos
+    // (also for PNG).
     "-XMP:GPSLatitude=",
     "-XMP:GPSLongitude=",
-    "-XMP:GPSAltitude=",
-    "-XMP:GPSAltitudeRef=",
   );
+  if (gps.altitude !== undefined) {
+    args.push(
+      `-GPSAltitude=${Math.abs(gps.altitude)}`,
+      `-GPSAltitudeRef#=${gps.altitude >= 0 ? "0" : "1"}`,
+      // Conflicting XMP GPS altitude must go, matching Tonfotos.
+      "-XMP:GPSAltitude=",
+      "-XMP:GPSAltitudeRef=",
+    );
+  }
 }
 
 function pushTitleArgs(

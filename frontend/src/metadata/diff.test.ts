@@ -81,6 +81,20 @@ describe("photoNeedsWrite", () => {
     ).toBe(true);
   });
 
+  it("ignores an existing altitude when the desired GPS has none", () => {
+    const r = req({ gps: { state: "present", value: { latitude: 12.345678, longitude: -98.765432 } } });
+    expect(
+      photoNeedsWrite(r, matchedState({
+        gps: { latitude: 12.345678, longitude: -98.765432, altitude: 123.45 },
+      })),
+    ).toBe(false);
+    expect(
+      photoNeedsWrite(r, matchedState({
+        gps: { latitude: 12.345678, longitude: -98.765432 },
+      })),
+    ).toBe(false);
+  });
+
   it("returns true when a non-empty description does not match", () => {
     const r = req({ description: { state: "present", value: "Hello" } });
     expect(photoNeedsWrite(r, matchedState({ imageDescription: "Hello", xmpTitle: "Hello", xmpDescription: "Hello" }))).toBe(false);

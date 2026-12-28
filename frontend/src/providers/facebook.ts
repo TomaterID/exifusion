@@ -13,6 +13,7 @@
 
 import type { FileEntry } from "../native/types";
 import type {
+  GpsData,
   MediaFile,
   MediaKind,
   NormalizedMetadata,
@@ -21,6 +22,9 @@ import type {
 /** The directory that identifies a Facebook activity export. */
 export const FACEBOOK_MARKER = "your_facebook_activity";
 
+/** The second current Facebook activity export root (same posts layout). */
+export const FACEBOOK_ALT_MARKER = "your_activity_across_facebook";
+
 /** A media metadata record merged from all Facebook JSON sources. */
 export interface FacebookEntry {
   /** Export-relative path with forward slashes, e.g. your_facebook_activity/posts/media/... */
@@ -28,12 +32,17 @@ export interface FacebookEntry {
   captureTime?: Date;
   /** Raw caption; "" means an explicitly empty caption. */
   description?: string;
+  /** Exact exif_data[0] latitude/longitude, without altitude. */
+  gps?: GpsData;
   kind: MediaKind;
 }
 
-/** Structural detection: the export contains a `your_facebook_activity` dir. */
+/** Structural detection: the export contains a current Facebook activity dir. */
 export function isFacebookExport(paths: string[]): boolean {
-  return paths.some((p) => p.split(/[\\/]/).includes(FACEBOOK_MARKER));
+  return paths.some((p) => {
+    const parts = p.split(/[\\/]/);
+    return parts.includes(FACEBOOK_MARKER) || parts.includes(FACEBOOK_ALT_MARKER);
+  });
 }
 
 /** Returns the metadata JSON paths under `posts/` that carry media entries. */
@@ -85,6 +94,9 @@ export function mergeEntries(entries: FacebookEntry[]): Map<string, FacebookEntr
     }
     if (existing.description === undefined && entry.description !== undefined) {
       existing.description = entry.description;
+    }
+    if (existing.gps === undefined && entry.gps !== undefined) {
+      existing.gps = entry.gps;
     }
   }
   return map;
@@ -142,7 +154,10 @@ export function fixMojibake(s: string): string {
 
 function isFacebookJsonPath(path: string): boolean {
   const normalized = normalizeUri(path);
-  if (!normalized.includes(`/${FACEBOOK_MARKER}/posts/`)) {
+  const underRoot =
+    normalized.includes(`/${FACEBOOK_MARKER}/posts/`) ||
+    normalized.includes(`/${FACEBOOK_ALT_MARKER}/posts/`);
+  if (!underRoot) {
     return false;
   }
   const base = normalized.split("/").pop() ?? "";
@@ -183,7 +198,8 @@ function parsePost(post: unknown): FacebookEntry[] {
 function parseMediaItem(item: Record<string, unknown>): FacebookEntry {
   const uri = typeof item["uri"] === "string" ? item["uri"] : "";
   const creationTimestamp = numField(item, "creation_timestamp");
-  const takenTimestamp = numField(exifFirst(item), "taken_timestamp");
+  const exif = exifFirst(item);
+  const takenTimestamp = numField(exif, "taken_timestamp");
   const timestamp = takenTimestamp ?? creationTimestamp;
   const rawDescription = typeof item["description"] === "string" ? item["description"] : undefined;
 
@@ -192,6 +208,7 @@ function parseMediaItem(item: Record<string, unknown>): FacebookEntry {
     kind: detectKind(uri),
     captureTime: timestamp !== undefined ? new Date(timestamp * 1000) : undefined,
     description: rawDescription !== undefined ? fixMojibake(rawDescription) : undefined,
+    gps: parseGps(exif),
   };
 }
 
@@ -213,6 +230,25 @@ function exifFirst(item: Record<string, unknown>): Record<string, unknown> {
   return {};
 }
 
+/**
+ * Extracts GPS from the exact `media_metadata.photo_metadata.exif_data[0]`
+ * object that also carries `taken_timestamp`. Both latitude and longitude must
+ * be finite numbers inside their valid ranges; (0,0) is a valid pair, unlike
+ * Google's fully-zero geoData "no change" semantics. Facebook provides no
+ * altitude, so the result never sets one.
+ */
+function parseGps(exif: Record<string, unknown>): GpsData | undefined {
+  const latitude = numField(exif, "latitude");
+  const longitude = numField(exif, "longitude");
+  if (latitude === undefined || longitude === undefined) {
+    return undefined;
+  }
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    return undefined;
+  }
+  return { latitude, longitude };
+}
+
 function detectKind(uri: string): MediaKind {
   const ext = uri.split(".").pop()?.toLowerCase() ?? "";
   return ext === "mp4" || ext === "mov" ? "video" : "photo";
@@ -230,7 +266,10 @@ function toNormalized(entry: FacebookEntry): NormalizedMetadata {
         : entry.description === ""
           ? { state: "empty" }
           : { state: "present", value: entry.description },
-    gps: { state: "absent" },
+    gps:
+      entry.gps !== undefined
+        ? { state: "present", value: entry.gps }
+        : { state: "absent" },
   };
 }
 

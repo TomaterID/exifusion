@@ -8,7 +8,9 @@
           "exif_data": [
             {
               "upload_ip": "203.0.113.3",
-              "taken_timestamp": 1699999000
+              "taken_timestamp": 1699999000,
+              "latitude": 12.345678,
+              "longitude": -98.765432
             }
           ]
         }

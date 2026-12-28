@@ -28,7 +28,8 @@ export type Field<T> =
 export interface GpsData {
   latitude: number;
   longitude: number;
-  altitude: number;
+  /** Optional: Google supplies it (including 0 and negative); Facebook never does. */
+  altitude?: number;
 }
 
 export interface NormalizedMetadata {

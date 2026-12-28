@@ -35,13 +35,17 @@ No installation, no account, no upload, no command line.
 | Provider | Export format | Status |
 |---|---|---|
 | Google Takeout | `*.supplemental-metadata.json` sidecars (current) | ✅ Supported |
-| Facebook | `your_facebook_activity/posts/*.json` (albums, photos, videos, posts) | ✅ Supported |
+| Facebook | `your_facebook_activity` / `your_activity_across_facebook` posts JSONs | ✅ Supported |
 | iCloud | — | Planned — no fixture yet |
 
 Facebook metadata is merged across the album, uncategorized-photos, videos,
-and posts JSON files by media path. Facebook captions are restored as titles;
-the export carries no location data. iCloud is intentionally not listed as
-supported until a real, anonymized fixture and tests exist.
+and posts JSON files by media path, under either `your_facebook_activity` or
+`your_activity_across_facebook`. Facebook captions are restored as titles.
+Facebook photo location is restored only when the export JSON carries exact
+coordinates in `media_metadata.photo_metadata.exif_data[0]`; Facebook provides
+no altitude, so altitude is never written from a Facebook export. iCloud is
+intentionally not listed as supported until a real, anonymized fixture and
+tests exist.
 
 ## Restored metadata
 

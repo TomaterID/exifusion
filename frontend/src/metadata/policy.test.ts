@@ -193,6 +193,26 @@ describe("buildPhotoWriteArgs", () => {
     expect(args).toContain("-GPSAltitudeRef#=1");
     expect(args).toContain("-XMP:GPSLatitude=");
   });
+
+  it("writes Facebook GPS lat/lon without touching altitude fields", () => {
+    const args = buildPhotoWriteArgs({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: undefined,
+      existing: baseExisting,
+      description: { state: "absent" },
+      gps: { state: "present", value: { latitude: 12.345678, longitude: -98.765432 } },
+      now,
+    });
+    expect(args).toContain("-GPSLatitude=12.345678");
+    expect(args).toContain("-GPSLatitudeRef=N");
+    expect(args).toContain("-GPSLongitude=98.765432");
+    expect(args).toContain("-GPSLongitudeRef=W");
+    expect(args).toContain("-XMP:GPSLatitude=");
+    expect(args).toContain("-XMP:GPSLongitude=");
+    expect(args.some((a) => a.startsWith("-GPSAltitude"))).toBe(false);
+    expect(args.some((a) => a.startsWith("-XMP:GPSAltitude"))).toBe(false);
+  });
 });
 
 describe("buildVideoWriteArgs", () => {

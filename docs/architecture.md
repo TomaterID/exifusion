@@ -65,13 +65,17 @@ Provider, metadata, and workflow modules never import DOM or Wails bindings.
   non-empty `description` becomes a Title (or a Comment when longer than 100
   characters); fully-zero `geoData` means "no change"; `taken` date comes from
   `photoTakenTime`.
-- **Facebook** — structural detection of `your_facebook_activity`. Media
-  metadata is merged across `posts/album/*.json`,
+- **Facebook** — structural detection of `your_facebook_activity` and
+  `your_activity_across_facebook` (two current roots with the same posts
+  layout). Media metadata is merged across `posts/album/*.json`,
   `your_uncategorized_photos.json`, `your_videos.json`, and the posts timeline
   by media `uri`. Capture date is `taken_timestamp` falling back to
   `creation_timestamp`; the `description` caption (repaired from Facebook's
   broken UTF-8-as-Latin-1 encoding) becomes a Title or, when longer than 100
-  characters, a Comment. Facebook exports no location data.
+  characters, a Comment. GPS latitude/longitude come only from
+  `media_metadata.photo_metadata.exif_data[0].latitude`/`.longitude` (both
+  required, finite, in range; `(0,0)` is valid). Facebook provides no altitude,
+  so altitude is optional in the model and is never written from Facebook.
 
 ## Metadata policy
 
@@ -83,6 +87,11 @@ Provider, metadata, and workflow modules never import DOM or Wails bindings.
   ride-along cleanups and filesystem dates never trigger a write on their own.
 - When a capture date is restored, the file creation date mirrors the capture
   date while the modification date is left to the actual rewrite time.
+- GPS latitude/longitude and their references are written whenever the desired
+  location is present. The altitude and its reference are written only when the
+  provider supplies an altitude (Google); when the desired altitude is
+  undefined (Facebook), only latitude/longitude/ref are written and existing
+  EXIF/XMP altitude fields are left untouched.
 
 ## Workflow
 
