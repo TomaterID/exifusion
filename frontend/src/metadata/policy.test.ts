@@ -3,6 +3,7 @@ import {
   buildPhotoWriteArgs,
   buildReadExistingArgs,
   buildVideoWriteArgs,
+  detectMediaFamily,
   formatExifDateTime,
   formatOffset,
   parseExistingPhotoMetadata,
@@ -20,6 +21,18 @@ const baseExisting: ExistingPhotoMetadata = {
   hasFullGpsTimestampPair: false,
   hasXPTitle: false,
 };
+
+describe("detectMediaFamily", () => {
+  it("detects .webp and uppercase .WEBP as the webp photo family", () => {
+    expect(detectMediaFamily("C:\\photos\\IMG_0001.webp")).toBe("webp");
+    expect(detectMediaFamily("C:\\photos\\IMG_0001.WEBP")).toBe("webp");
+  });
+
+  it("rejects unsupported extensions", () => {
+    expect(detectMediaFamily("C:\\photos\\IMG_0001.webm")).toBeNull();
+    expect(detectMediaFamily("C:\\photos\\IMG_0001")).toBeNull();
+  });
+});
 
 describe("offset helpers", () => {
   it("parses and formats signed offsets", () => {
@@ -212,6 +225,60 @@ describe("buildPhotoWriteArgs", () => {
     expect(args).toContain("-XMP:GPSLongitude=");
     expect(args.some((a) => a.startsWith("-GPSAltitude"))).toBe(false);
     expect(args.some((a) => a.startsWith("-XMP:GPSAltitude"))).toBe(false);
+  });
+
+  it("writes WebP with the common date/title/GPS args", () => {
+    const args = buildPhotoWriteArgs({
+      filePath: "C:\\p.webp",
+      family: "webp",
+      captureTime: capture,
+      existing: { ...baseExisting, offsetTimeOriginal: "+03:00" },
+      description: { state: "present", value: "WebP title" },
+      gps: { state: "present", value: { latitude: 1.3020083, longitude: 103.8840333, altitude: 5.2 } },
+      now,
+    });
+    expect(args[0]).toBe("-overwrite_original");
+    expect(args).toContain("-DateTimeOriginal=2024:04:18 10:49:06");
+    expect(args).toContain("-OffsetTimeOriginal=+03:00");
+    expect(args).toContain("-FileCreateDate=2024:04:18 10:49:06+03:00");
+    expect(args).toContain("-XMP-dc:Title=WebP title");
+    expect(args).toContain("-XMP-dc:Description=WebP title");
+    expect(args).toContain("-EXIF:ImageDescription=WebP title");
+    expect(args).toContain("-GPSLatitude=1.3020083");
+    expect(args).toContain("-GPSLatitudeRef=N");
+    expect(args).toContain("-GPSLongitude=103.8840333");
+    expect(args).toContain("-GPSLongitudeRef=E");
+    expect(args).toContain("-GPSAltitude=5.2");
+    expect(args).toContain("-EXIF:Software=Exifusion");
+    expect(args[args.length - 1]).toBe("C:\\p.webp");
+  });
+
+  it("never writes PNG-specific tags for WebP", () => {
+    const args = buildPhotoWriteArgs({
+      filePath: "p.webp",
+      family: "webp",
+      captureTime: undefined,
+      existing: baseExisting,
+      description: { state: "present", value: "Hello" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(args.some((a) => a.startsWith("-PNG:"))).toBe(false);
+    expect(args).not.toContain("-PNG:Title=Hello");
+    expect(args).not.toContain("-PNG:Description=Hello");
+
+    const longArgs = buildPhotoWriteArgs({
+      filePath: "p.webp",
+      family: "webp",
+      captureTime: undefined,
+      existing: baseExisting,
+      description: { state: "present", value: "x".repeat(101) },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(longArgs.some((a) => a.startsWith("-PNG:"))).toBe(false);
+    expect(longArgs).toContain(`-EXIF:XPComment=${"x".repeat(101)}`);
+    expect(longArgs).toContain(`-XMP-acdsee:notes=${"x".repeat(101)}`);
   });
 });
 

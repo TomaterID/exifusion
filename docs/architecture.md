@@ -79,6 +79,10 @@ Provider, metadata, and workflow modules never import DOM or Wails bindings.
 
 ## Metadata policy
 
+- WebP is a first-class photo family: it is detected case-insensitively by the
+  `.webp` extension and uses the common non-PNG photo policy, so it receives
+  the shared EXIF/XMP date, title, and GPS fields but never the PNG-specific
+  `PNG:Title`/`PNG:Description` tags.
 - A non-empty caption is written as a **Title** (`XMP-dc:Title`/`Description`,
   `EXIF:ImageDescription`/`XPTitle`, PNG `Title`). Captions longer than 100
   characters are written as a **Comment** (`XMP-acdsee:Notes`,

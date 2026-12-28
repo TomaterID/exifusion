@@ -76,7 +76,7 @@ existing one, and a fully empty Google location means "no change".
 - Handles provider naming quirks and timezone preservation rather than just
   stamping "all dates".
 - ExifTool underneath for broad, battle-tested format support (JPEG, PNG, HEIC,
-  TIFF, MP4/MOV).
+  TIFF, WebP, MP4/MOV).
 - A portable, signed Windows release with no runtime to install.
 
 ## Limitations

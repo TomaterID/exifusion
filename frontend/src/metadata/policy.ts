@@ -11,7 +11,7 @@
 
 import type { Field, GpsData } from "../model/types";
 
-export type PhotoFamily = "jpeg" | "png" | "heic" | "tiff";
+export type PhotoFamily = "jpeg" | "png" | "heic" | "tiff" | "webp";
 export type MediaFamily = PhotoFamily | "quicktime";
 
 /** Extension-derived media family, or null when unsupported. */
@@ -34,6 +34,8 @@ export function detectMediaFamily(path: string): MediaFamily | null {
     case "tif":
     case "tiff":
       return "tiff";
+    case "webp":
+      return "webp";
     case "mp4":
     case "mov":
     case "m4v":

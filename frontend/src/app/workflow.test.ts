@@ -186,6 +186,59 @@ describe("runWorkflow", () => {
     expect(result.ok).toBe(0);
   });
 
+  it("processes a Google WebP export as a photo job, not a skipped one", async () => {
+    const host = new FakeHost("C:\\export");
+    const media = "C:\\export\\Takeout\\Google Photos\\Photos from 2024\\IMG_0001.webp";
+    host.setFiles([media, `${media}.supplemental-metadata.json`]);
+    host.fileContents.set(
+      `${media}.supplemental-metadata.json`,
+      googleSidecar("1713426546", "Hello"),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+
+    expect(result.ok).toBe(1);
+    expect(result.skipped).toBe(0);
+    const writeArgs = host.execCalls.find((a) => a.includes("-overwrite_original"));
+    expect(writeArgs).toBeTruthy();
+    expect(writeArgs).toContain("-XMP-dc:Title=Hello");
+    expect(writeArgs?.some((a) => a.startsWith("-PNG:"))).toBe(false);
+  });
+
+  it("processes a Facebook WebP photo as a photo job, not a skipped one", async () => {
+    const host = new FakeHost("C:\\fb");
+    const webp = "C:\\fb\\your_facebook_activity\\posts\\media\\album_a\\101.webp";
+    const albumJson = "C:\\fb\\your_facebook_activity\\posts\\album\\0.json";
+
+    host.setFiles([webp, albumJson]);
+    host.fileContents.set(
+      albumJson,
+      JSON.stringify({
+        name: "Album One",
+        photos: [
+          {
+            uri: "your_facebook_activity/posts/media/album_a/101.webp",
+            creation_timestamp: 1700000000,
+            description: "WebP photo",
+          },
+        ],
+        cover_photo: null,
+        last_modified_timestamp: 0,
+        description: "",
+      }),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+
+    expect(result.provider).toBe("facebook");
+    expect(result.ok).toBe(1);
+    expect(result.skipped).toBe(0);
+    const writeArgs = host.execCalls.find((a) => a.includes("-overwrite_original"));
+    expect(writeArgs).toBeTruthy();
+    expect(writeArgs).toContain("-XMP-dc:Title=WebP photo");
+    expect(writeArgs?.some((a) => a.startsWith("-PNG:"))).toBe(false);
+  });
+
   it("classifies a failed ExifTool write as an error", async () => {
     const host = new FakeHost("C:\\export");
     const media = "C:\\export\\Takeout\\Google Photos\\Photos from 2024\\IMG_0001.jpg";
