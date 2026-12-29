@@ -79,10 +79,16 @@ Provider, metadata, and workflow modules never import DOM or Wails bindings.
 
 ## Metadata policy
 
-- WebP is a first-class photo family: it is detected case-insensitively by the
-  `.webp` extension and uses the common non-PNG photo policy, so it receives
-  the shared EXIF/XMP date, title, and GPS fields but never the PNG-specific
+- The real media format is read from ExifTool's `File:FileTypeExtension` during
+  the per-file metadata read, never from the filename. WebP is a first-class
+  photo family that uses the common non-PNG photo policy, so it receives the
+  shared EXIF/XMP date, title, and GPS fields but never the PNG-specific
   `PNG:Title`/`PNG:Description` tags.
+- When the filename disagrees with the real format (Facebook mislabels bytes,
+  e.g. JPEG under `.avif` or `.webp`), the write is staged through a temporary
+  sibling with the canonical extension and then moved back, preserving the
+  original filename. Files ExifTool cannot recognize are skipped, since a write
+  would fail anyway.
 - A non-empty caption is written as a **Title** (`XMP-dc:Title`/`Description`,
   `EXIF:ImageDescription`/`XPTitle`, PNG `Title`). Captions longer than 100
   characters are written as a **Comment** (`XMP-acdsee:Notes`,

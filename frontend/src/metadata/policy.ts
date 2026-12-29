@@ -106,6 +106,8 @@ export function buildReadExistingArgs(path: string): string[] {
     "-PNG:Description",
     "-Composite:GPSAltitude",
     "-XMP:all",
+    "-File:FileType",
+    "-File:FileTypeExtension",
     path,
   ];
 }

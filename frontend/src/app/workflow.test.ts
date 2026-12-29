@@ -20,6 +20,7 @@ class FakeHost implements NativeHost {
   written = new Map<string, string>();
   execCalls: string[][] = [];
   existing = new Map<string, string>();
+  fileType = new Map<string, string>();
   writeOverride: ExecResult | null = null;
   selectedDir: string | null = null;
   verResult: ExecResult = { exitCode: 0, stdout: "13.69", stderr: "" };
@@ -87,9 +88,30 @@ class FakeHost implements NativeHost {
     }
     if (args.includes("-XMP:all")) {
       const path = args[args.length - 1];
-      return { exitCode: 0, stdout: this.existing.get(path) ?? "[]", stderr: "" };
+      return { exitCode: 0, stdout: this.readJson(path), stderr: "" };
     }
     return this.writeOverride ?? { exitCode: 0, stdout: "", stderr: "" };
+  }
+
+  /** Builds a photo-read JSON response, injecting the FileType extension. */
+  private readJson(path: string): string {
+    const type = this.fileType.get(path) ?? fileTypeForPath(path);
+    const raw = this.existing.get(path);
+    const arr: Record<string, unknown>[] = [];
+    if (raw !== undefined) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        arr.push(...(Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [parsed as Record<string, unknown>]));
+      } catch {
+        // Fall through to an empty record below.
+      }
+    }
+    if (arr.length === 0) {
+      arr.push({});
+    }
+    arr[0]["File:FileTypeExtension"] = type;
+    arr[0]["File:FileType"] = type.toUpperCase();
+    return JSON.stringify(arr);
   }
 
   async exifToolCancel(): Promise<boolean> {
@@ -103,6 +125,35 @@ class FakeHost implements NativeHost {
   async openPath(_path: string): Promise<void> {}
 
   async quit(): Promise<void> {}
+}
+
+function fileTypeForPath(path: string): string {
+  const base = path.split(/[\\/]/).pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  const ext = dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
+  switch (ext) {
+    case "jpg":
+    case "jpeg":
+      return "jpg";
+    case "png":
+      return "png";
+    case "tif":
+    case "tiff":
+      return "tif";
+    case "webp":
+      return "webp";
+    case "heic":
+    case "heif":
+      return "heic";
+    case "avif":
+      return "avif";
+    case "mp4":
+    case "mov":
+    case "m4v":
+      return "mov";
+    default:
+      return "unknown";
+  }
 }
 
 function googleSidecar(timestamp: string, description?: string): string {
@@ -288,6 +339,7 @@ describe("runWorkflow", () => {
     const albumJson = "C:\\fb\\your_facebook_activity\\posts\\album\\0.json";
 
     host.setFiles([avif, albumJson]);
+    host.fileType.set(avif, "jpg");
     host.fileContents.set(
       albumJson,
       JSON.stringify({
@@ -317,6 +369,80 @@ describe("runWorkflow", () => {
     expect(writeArgs).toBeTruthy();
     expect(writeArgs![writeArgs!.length - 1]).toBe(copied![1]);
     expect(host.moved).toContainEqual([copied![1], avif]);
+  });
+
+  it("rewrites a mislabeled .webp (JPEG bytes) through a temporary .jpg", async () => {
+    const host = new FakeHost("C:\\fb");
+    const webp = "C:\\fb\\your_facebook_activity\\posts\\media\\album_a\\101.webp";
+    const albumJson = "C:\\fb\\your_facebook_activity\\posts\\album\\0.json";
+
+    host.setFiles([webp, albumJson]);
+    host.fileType.set(webp, "jpg");
+    host.fileContents.set(
+      albumJson,
+      JSON.stringify({
+        name: "Album One",
+        photos: [
+          {
+            uri: "your_facebook_activity/posts/media/album_a/101.webp",
+            creation_timestamp: 1700000000,
+            description: "JPEG bytes",
+          },
+        ],
+        cover_photo: null,
+        last_modified_timestamp: 0,
+        description: "",
+      }),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.ok).toBe(1);
+    expect(result.errors).toBe(0);
+
+    const copied = host.copied.find(([src]) => src === webp);
+    expect(copied).toBeTruthy();
+    expect(copied![1]).toMatch(/\.jpg$/);
+    const writeArgs = host.execCalls.find((a) => a.includes("-overwrite_original"));
+    expect(writeArgs).toBeTruthy();
+    expect(writeArgs![writeArgs!.length - 1]).toBe(copied![1]);
+    expect(host.moved).toContainEqual([copied![1], webp]);
+  });
+
+  it("rewrites a mislabeled .jpg (WebP bytes) through a temporary .webp", async () => {
+    const host = new FakeHost("C:\\fb");
+    const jpg = "C:\\fb\\your_facebook_activity\\posts\\media\\album_a\\101.jpg";
+    const albumJson = "C:\\fb\\your_facebook_activity\\posts\\album\\0.json";
+
+    host.setFiles([jpg, albumJson]);
+    host.fileType.set(jpg, "webp");
+    host.fileContents.set(
+      albumJson,
+      JSON.stringify({
+        name: "Album One",
+        photos: [
+          {
+            uri: "your_facebook_activity/posts/media/album_a/101.jpg",
+            creation_timestamp: 1700000000,
+            description: "WebP bytes",
+          },
+        ],
+        cover_photo: null,
+        last_modified_timestamp: 0,
+        description: "",
+      }),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.ok).toBe(1);
+    expect(result.errors).toBe(0);
+
+    const copied = host.copied.find(([src]) => src === jpg);
+    expect(copied).toBeTruthy();
+    expect(copied![1]).toMatch(/\.webp$/);
+    const writeArgs = host.execCalls.find((a) => a.includes("-overwrite_original"));
+    expect(writeArgs).toBeTruthy();
+    expect(writeArgs![writeArgs!.length - 1]).toBe(copied![1]);
+    expect(host.moved).toContainEqual([copied![1], jpg]);
   });
 
   it("detects and processes a Facebook export, reporting changed fields", async () => {

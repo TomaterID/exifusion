@@ -31,8 +31,15 @@ import {
   buildVideoWriteArgs,
   detectMediaFamily,
   parseExistingPhotoMetadata,
+  type PhotoFamily,
   type PhotoWriteRequest,
 } from "../metadata/policy";
+import {
+  canonicalExtension,
+  extensionCompatible,
+  familyOf,
+  parseRealFormat,
+} from "../metadata/format";
 import {
   buildVideoReadArgs,
   parseCurrentPhotoState,
@@ -193,11 +200,6 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
     return withChangedFields(outcome, changed);
   }
 
-  const family = detectMediaFamily(media.path);
-  if (!family || family === "quicktime") {
-    return { status: "skipped", message: "unsupported photo format" };
-  }
-
   let read;
   try {
     read = await host.exifToolExec(buildReadExistingArgs(media.path));
@@ -210,10 +212,19 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
   if (hasError(read.stderr)) {
     return { status: "error", message: firstErrorLine(read.stderr) };
   }
+
+  const format = parseRealFormat(read.stdout);
+  if (!format) {
+    return { status: "skipped", message: "unrecognized or unsupported format" };
+  }
+  if (format === "quicktime") {
+    return { status: "skipped", message: "video mislabeled as a photo is not supported" };
+  }
+
   const existing = parseExistingPhotoMetadata(read.stdout);
-  const req = {
+  const req: PhotoWriteRequest = {
     filePath: media.path,
-    family,
+    family: familyOf(format) as PhotoFamily,
     captureTime: meta.captureTime.state === "present" ? meta.captureTime.value : undefined,
     existing,
     description: meta.description,
@@ -225,11 +236,17 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
   if (changed.length === 0) {
     return { status: "skipped", message: "metadata already up to date" };
   }
-  if (isAvifJpeg(media.path)) {
-    return writeAvifAsJpeg(host, req, changed);
+  if (extensionCompatible(media.path, format)) {
+    const outcome = await runWrite(host, buildPhotoWriteArgs(req));
+    return withChangedFields(outcome, changed);
   }
-  const outcome = await runWrite(host, buildPhotoWriteArgs(req));
-  return withChangedFields(outcome, changed);
+  return writeViaTemporarySibling(
+    host,
+    media.path,
+    canonicalExtension(format),
+    (tmpPath) => buildPhotoWriteArgs({ ...req, filePath: tmpPath }),
+    changed,
+  );
 }
 
 const FIELD_LABEL: Record<string, string> = {
@@ -239,40 +256,36 @@ const FIELD_LABEL: Record<string, string> = {
   comment: "comment",
 };
 
-/** True when the file has an .avif extension (Facebook mislabels JPEG bytes). */
-function isAvifJpeg(path: string): boolean {
-  return path.toLowerCase().endsWith(".avif");
-}
-
 /**
- * Writes metadata into a Facebook ".avif" file whose bytes are actually JPEG.
- *
- * ExifTool detects the JPEG content on read, but keys the write format off the
- * extension, so writing straight to the .avif fails with "Not a valid AVIF
- * (looks more like a JPEG)". The workaround writes through a temporary .jpg
- * sibling and then moves the result back over the original .avif, preserving
- * the export's original filename.
+ * Writes metadata into a file whose real format disagrees with its extension
+ * (Facebook mislabels bytes, e.g. JPEG under .avif or .webp). ExifTool reads
+ * the real format from the content but keys some write formats off the
+ * extension, so the write is staged through a temporary sibling with the
+ * canonical extension and then moved back over the original, preserving the
+ * export's original filename.
  */
-async function writeAvifAsJpeg(
+async function writeViaTemporarySibling(
   host: NativeHost,
-  req: PhotoWriteRequest,
+  filePath: string,
+  tmpExt: string,
+  buildArgs: (tmpPath: string) => string[],
   changed: string[],
 ): Promise<ProcessOutcome> {
-  const tmp = `${req.filePath}.exifusion-tmp.jpg`;
+  const tmp = `${filePath}.exifusion-tmp${tmpExt}`;
   try {
-    await host.copyFile(req.filePath, tmp);
+    await host.copyFile(filePath, tmp);
   } catch (e) {
     return { status: "error", message: `copy failed: ${messageOf(e)}` };
   }
 
-  const outcome = await runWrite(host, buildPhotoWriteArgs({ ...req, filePath: tmp }));
+  const outcome = await runWrite(host, buildArgs(tmp));
   if (outcome.status !== "ok") {
     await host.deleteFile(tmp).catch(() => {});
     return outcome;
   }
 
   try {
-    await host.moveFile(tmp, req.filePath);
+    await host.moveFile(tmp, filePath);
   } catch (e) {
     await host.deleteFile(tmp).catch(() => {});
     return { status: "error", message: `replace failed: ${messageOf(e)}` };

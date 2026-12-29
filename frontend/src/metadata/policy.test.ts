@@ -330,6 +330,8 @@ describe("buildReadExistingArgs", () => {
     const args = buildReadExistingArgs("p.jpg");
     expect(args).toContain("-json");
     expect(args).toContain("-XMP:all");
+    expect(args).toContain("-File:FileType");
+    expect(args).toContain("-File:FileTypeExtension");
     expect(args[args.length - 1]).toBe("p.jpg");
   });
 });

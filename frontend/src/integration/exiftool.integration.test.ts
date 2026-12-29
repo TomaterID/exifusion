@@ -372,6 +372,67 @@ describeWithExif("ExifTool integration (policy round-trip)", () => {
     });
   });
 
+  it("WEBP extension over JPEG bytes: ExifTool reports JPEG and a .jpg sibling write sticks", () => {
+    withTemp((dir) => {
+      const mislabeled = copyJpeg(dir, "p.webp");
+      const read = run(buildReadExistingArgs(mislabeled));
+      expect(read.stderr).not.toContain("Error:");
+      const record = (JSON.parse(read.stdout) as Record<string, unknown>[])[0];
+      expect(String(record["File:FileTypeExtension"]).toLowerCase()).toBe("jpg");
+
+      // Facebook labels JPEG bytes with .webp; writing through a .jpg sibling
+      // lets ExifTool update the real JPEG content before the rename restores
+      // the original .webp filename.
+      const tmp = `${mislabeled}.exifusion-tmp.jpg`;
+      fs.copyFileSync(mislabeled, tmp);
+      const existing = parseExistingPhotoMetadata(read.stdout);
+      const args = buildPhotoWriteArgs({
+        filePath: tmp,
+        family: "jpeg",
+        captureTime: capture,
+        existing,
+        description: { state: "present", value: "JPEG bytes under webp" },
+        gps: { state: "absent" },
+        now,
+      });
+      expect(run(args).stderr).not.toContain("Error:");
+      fs.renameSync(tmp, mislabeled);
+
+      const after = readRecord(mislabeled);
+      expect(after["IFD0:ImageDescription"]).toBe("JPEG bytes under webp");
+      expect(String(after["File:FileTypeExtension"]).toLowerCase()).toBe("jpg");
+    });
+  });
+
+  it("JPEG extension over WebP bytes: a .webp sibling write sticks", () => {
+    withTemp((dir) => {
+      const mislabeled = copyWebp(dir, "p.jpg");
+      const read = run(buildReadExistingArgs(mislabeled));
+      expect(read.stderr).not.toContain("Error:");
+      const record = (JSON.parse(read.stdout) as Record<string, unknown>[])[0];
+      expect(String(record["File:FileTypeExtension"]).toLowerCase()).toBe("webp");
+
+      const tmp = `${mislabeled}.exifusion-tmp.webp`;
+      fs.copyFileSync(mislabeled, tmp);
+      const existing = parseExistingPhotoMetadata(read.stdout);
+      const args = buildPhotoWriteArgs({
+        filePath: tmp,
+        family: "webp",
+        captureTime: capture,
+        existing,
+        description: { state: "present", value: "WebP bytes under jpg" },
+        gps: { state: "absent" },
+        now,
+      });
+      expect(run(args).stderr).not.toContain("Error:");
+      fs.renameSync(tmp, mislabeled);
+
+      const after = readRecord(mislabeled);
+      expect(String(after["File:FileTypeExtension"]).toLowerCase()).toBe("webp");
+      expect(after["XMP-dc:Title"]).toBe("WebP bytes under jpg");
+    });
+  });
+
   it("TIFF: restores capture date, offset, and description", () => {
     withTemp((dir) => {
       const file = copyFixture(dir, "tiff-plain.tif", "p.tif");
