@@ -156,6 +156,13 @@ function fileTypeForPath(path: string): string {
   }
 }
 
+/** Reads the JSON tags a photo write routed through a UTF-8 tag file. */
+function writtenJsonTags(host: FakeHost, mediaPath: string): Record<string, string> {
+  const raw = host.written.get(`${mediaPath}.exifusion-tags.json`);
+  expect(raw).toBeTruthy();
+  return (JSON.parse(raw!) as Record<string, string>[])[0];
+}
+
 function googleSidecar(timestamp: string, description?: string): string {
   return JSON.stringify({
     title: "x.jpg",
@@ -288,6 +295,39 @@ describe("runWorkflow", () => {
     expect(writeArgs).toBeTruthy();
     expect(writeArgs).toContain("-XMP-dc:Title=WebP photo");
     expect(writeArgs?.some((a) => a.startsWith("-PNG:"))).toBe(false);
+  });
+
+  it("routes a non-ASCII caption through a UTF-8 JSON tag file", async () => {
+    const host = new FakeHost("C:\\fb");
+    const webp = "C:\\fb\\your_facebook_activity\\posts\\media\\album_a\\101.webp";
+    const albumJson = "C:\\fb\\your_facebook_activity\\posts\\album\\0.json";
+
+    host.setFiles([webp, albumJson]);
+    host.fileContents.set(
+      albumJson,
+      JSON.stringify({
+        name: "Album One",
+        photos: [
+          {
+            uri: "your_facebook_activity/posts/media/album_a/101.webp",
+            creation_timestamp: 1700000000,
+            description: "💾 Як перевірити",
+          },
+        ],
+        cover_photo: null,
+        last_modified_timestamp: 0,
+        description: "",
+      }),
+    );
+
+    const result = await runWorkflow(host, eventsRecorder().events, createCancelToken(), {});
+    expect(result.ok).toBe(1);
+
+    const writeArgs = host.execCalls.find((a) => a.includes("-overwrite_original"));
+    expect(writeArgs).toBeTruthy();
+    // Non-ASCII caption must not be passed on the command line.
+    expect(writeArgs?.some((a) => a.includes("Як перевірити"))).toBe(false);
+    expect(writtenJsonTags(host, webp)["XMP-dc:Title"]).toBe("💾 Як перевірити");
   });
 
   it("classifies a failed ExifTool write as an error", async () => {

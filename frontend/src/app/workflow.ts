@@ -26,7 +26,7 @@ import type {
   ProviderId,
 } from "../model/types";
 import {
-  buildPhotoWriteArgs,
+  buildPhotoWriteCommand,
   buildReadExistingArgs,
   buildVideoWriteArgs,
   detectMediaFamily,
@@ -237,14 +237,14 @@ async function processOne(host: NativeHost, media: MediaFile): Promise<ProcessOu
     return { status: "skipped", message: "metadata already up to date" };
   }
   if (extensionCompatible(media.path, format)) {
-    const outcome = await runWrite(host, buildPhotoWriteArgs(req));
+    const outcome = await runPhotoWrite(host, req);
     return withChangedFields(outcome, changed);
   }
   return writeViaTemporarySibling(
     host,
     media.path,
     canonicalExtension(format),
-    (tmpPath) => buildPhotoWriteArgs({ ...req, filePath: tmpPath }),
+    (tmpPath) => runPhotoWrite(host, { ...req, filePath: tmpPath }),
     changed,
   );
 }
@@ -255,6 +255,35 @@ const FIELD_LABEL: Record<string, string> = {
   title: "title",
   comment: "comment",
 };
+
+/**
+ * Runs a photo write, routing non-ASCII tag values through a UTF-8 JSON file
+ * (see PhotoWriteCommand) so they survive the Windows command line regardless
+ * of the system code page.
+ */
+async function runPhotoWrite(host: NativeHost, req: PhotoWriteRequest): Promise<ProcessOutcome> {
+  const cmd = buildPhotoWriteCommand(req);
+  const jsonPath = `${req.filePath}.exifusion-tags.json`;
+  const hasJson = Object.keys(cmd.jsonTags).length > 0;
+
+  let args = cmd.args;
+  if (hasJson) {
+    try {
+      await host.writeTextFile(jsonPath, JSON.stringify([cmd.jsonTags]));
+    } catch (e) {
+      return { status: "error", message: `tag file write failed: ${messageOf(e)}` };
+    }
+    args = ["-charset", "utf8", `-json=${jsonPath}`, ...cmd.args];
+  }
+
+  try {
+    return await runWrite(host, args);
+  } finally {
+    if (hasJson) {
+      await host.deleteFile(jsonPath).catch(() => {});
+    }
+  }
+}
 
 /**
  * Writes metadata into a file whose real format disagrees with its extension
@@ -268,7 +297,7 @@ async function writeViaTemporarySibling(
   host: NativeHost,
   filePath: string,
   tmpExt: string,
-  buildArgs: (tmpPath: string) => string[],
+  write: (tmpPath: string) => Promise<ProcessOutcome>,
   changed: string[],
 ): Promise<ProcessOutcome> {
   const tmp = `${filePath}.exifusion-tmp${tmpExt}`;
@@ -278,7 +307,7 @@ async function writeViaTemporarySibling(
     return { status: "error", message: `copy failed: ${messageOf(e)}` };
   }
 
-  const outcome = await runWrite(host, buildArgs(tmp));
+  const outcome = await write(tmp);
   if (outcome.status !== "ok") {
     await host.deleteFile(tmp).catch(() => {});
     return outcome;

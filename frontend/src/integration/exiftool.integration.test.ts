@@ -6,12 +6,14 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   buildPhotoWriteArgs,
+  buildPhotoWriteCommand,
   buildReadExistingArgs,
   buildVideoWriteArgs,
   formatExifDateTime,
   localOffsetMinutes,
   parseExistingPhotoMetadata,
 } from "../metadata/policy";
+import { fixMojibake } from "../providers/facebook";
 import {
   buildVideoReadArgs,
   parseCurrentPhotoState,
@@ -430,6 +432,37 @@ describeWithExif("ExifTool integration (policy round-trip)", () => {
       const after = readRecord(mislabeled);
       expect(String(after["File:FileTypeExtension"]).toLowerCase()).toBe("webp");
       expect(after["XMP-dc:Title"]).toBe("WebP bytes under jpg");
+    });
+  });
+
+  it("Ukrainian caption with an emoji survives the JSON-import write round-trip", () => {
+    withTemp((dir) => {
+      const file = copyJpeg(dir, "p.jpg");
+      const mojibake =
+        "\u00f0\u009f\u0092\u00be \u00d0\u00af\u00d0\u00ba \u00d0\u00bf\u00d0\u00b5\u00d1\u0080\u00d0\u00b5\u00d0\u00b2\u00d1\u0096\u00d1\u0080\u00d0\u00b8\u00d1\u0082\u00d0\u00b8";
+      const description = fixMojibake(mojibake);
+      expect(description).toBe("💾 Як перевірити");
+
+      // Non-ASCII values must go through a UTF-8 JSON file, not the Windows
+      // command line, so they survive on any system code page.
+      const cmd = buildPhotoWriteCommand({
+        filePath: file,
+        family: "jpeg",
+        captureTime: undefined,
+        existing: emptyExisting,
+        description: { state: "present", value: description },
+        gps: { state: "absent" },
+        now,
+      });
+      const jsonPath = `${file}.exifusion-tags.json`;
+      fs.writeFileSync(jsonPath, JSON.stringify([cmd.jsonTags]));
+      const args = ["-charset", "utf8", `-json=${jsonPath}`, ...cmd.args];
+      expect(run(args).stderr).not.toContain("Error:");
+      fs.rmSync(jsonPath);
+
+      const rec = readRecord(file);
+      expect(rec["IFD0:ImageDescription"]).toBe("💾 Як перевірити");
+      expect(rec["XMP-dc:Title"]).toBe("💾 Як перевірити");
     });
   });
 

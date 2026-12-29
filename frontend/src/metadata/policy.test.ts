@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPhotoWriteArgs,
+  buildPhotoWriteCommand,
   buildReadExistingArgs,
   buildVideoWriteArgs,
   detectMediaFamily,
@@ -8,6 +9,7 @@ import {
   formatOffset,
   parseExistingPhotoMetadata,
   parseOffset,
+  splitWriteArgs,
   type ExistingPhotoMetadata,
 } from "./policy";
 
@@ -322,6 +324,60 @@ describe("parseExistingPhotoMetadata", () => {
 
   it("returns an empty snapshot for invalid JSON", () => {
     expect(parseExistingPhotoMetadata("not json").hasXmp).toBe(false);
+  });
+});
+
+describe("buildPhotoWriteCommand / splitWriteArgs", () => {
+  it("keeps ASCII values and empty deletions on the command line", () => {
+    const cmd = splitWriteArgs([
+      "-overwrite_original",
+      "-DateTimeOriginal=2024:04:18 10:49:06",
+      "-SubSecTimeOriginal=",
+      "-GPSLatitude=1.3020083",
+      "C:\\p.jpg",
+    ]);
+    expect(cmd.jsonTags).toEqual({});
+    expect(cmd.args).toEqual([
+      "-overwrite_original",
+      "-DateTimeOriginal=2024:04:18 10:49:06",
+      "-SubSecTimeOriginal=",
+      "-GPSLatitude=1.3020083",
+      "C:\\p.jpg",
+    ]);
+  });
+
+  it("moves non-ASCII values to jsonTags under their Group:Tag key", () => {
+    const cmd = splitWriteArgs([
+      "-XMP-dc:Title=💾 Як перевірити",
+      "-EXIF:ImageDescription=Зимние",
+    ]);
+    expect(cmd.args).toEqual([]);
+    expect(cmd.jsonTags).toEqual({
+      "XMP-dc:Title": "💾 Як перевірити",
+      "EXIF:ImageDescription": "Зимние",
+    });
+  });
+
+  it("moves values containing newlines to jsonTags", () => {
+    const cmd = splitWriteArgs(["-XMP-acdsee:notes=line1\nline2"]);
+    expect(cmd.args).toEqual([]);
+    expect(cmd.jsonTags).toEqual({ "XMP-acdsee:notes": "line1\nline2" });
+  });
+
+  it("builds a photo write command from a request", () => {
+    const cmd = buildPhotoWriteCommand({
+      filePath: "p.jpg",
+      family: "jpeg",
+      captureTime: capture,
+      existing: { ...baseExisting, offsetTimeOriginal: "+03:00" },
+      description: { state: "present", value: "Зимние" },
+      gps: { state: "absent" },
+      now,
+    });
+    expect(cmd.jsonTags["XMP-dc:Title"]).toBe("Зимние");
+    expect(cmd.jsonTags["EXIF:ImageDescription"]).toBe("Зимние");
+    expect(cmd.args[0]).toBe("-overwrite_original");
+    expect(cmd.args[cmd.args.length - 1]).toBe("p.jpg");
   });
 });
 

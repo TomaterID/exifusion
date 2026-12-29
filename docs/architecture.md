@@ -89,6 +89,11 @@ Provider, metadata, and workflow modules never import DOM or Wails bindings.
   sibling with the canonical extension and then moved back, preserving the
   original filename. Files ExifTool cannot recognize are skipped, since a write
   would fail anyway.
+- Tag values containing non-ASCII characters or newlines are sent to ExifTool
+  through a UTF-8 JSON file (`-json=<file>`), never through the Windows command
+  line, so Cyrillic/emoji captions survive regardless of the system code page.
+  ASCII-only arguments (deletions, dates, numbers, file paths) stay on the
+  command line.
 - A non-empty caption is written as a **Title** (`XMP-dc:Title`/`Description`,
   `EXIF:ImageDescription`/`XPTitle`, PNG `Title`). Captions longer than 100
   characters are written as a **Comment** (`XMP-acdsee:Notes`,

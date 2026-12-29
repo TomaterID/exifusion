@@ -229,6 +229,62 @@ export function buildPhotoWriteArgs(req: PhotoWriteRequest): string[] {
   return args;
 }
 
+/**
+ * A photo write split into command-line arguments and JSON tags. Tag values
+ * that contain non-ASCII characters or newlines must not go through the
+ * Windows command line (the ExifTool launcher may decode argv in the system
+ * code page), so they are sent to ExifTool through a UTF-8 JSON file instead.
+ */
+export interface PhotoWriteCommand {
+  /** ASCII-safe arguments: options, empty-value deletions, numbers, file path. */
+  args: string[];
+  /** Tag values (group-prefixed keys like "XMP-dc:Title") sent via JSON import. */
+  jsonTags: Record<string, string>;
+}
+
+/** Builds the photo write command from a write request. */
+export function buildPhotoWriteCommand(req: PhotoWriteRequest): PhotoWriteCommand {
+  return splitWriteArgs(buildPhotoWriteArgs(req));
+}
+
+/**
+ * Splits a generated argument array into command-line args and JSON tags.
+ * `-Tag=value` pairs with an empty or pure-ASCII value stay in args; anything
+ * else (non-ASCII or newlines) moves to jsonTags under its `Group:Tag` key.
+ */
+export function splitWriteArgs(args: string[]): PhotoWriteCommand {
+  const cmd: PhotoWriteCommand = { args: [], jsonTags: {} };
+  for (const arg of args) {
+    if (!arg.startsWith("-")) {
+      cmd.args.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    if (eq <= 1) {
+      cmd.args.push(arg);
+      continue;
+    }
+    const tag = arg.slice(1, eq);
+    const value = arg.slice(eq + 1);
+    if (value === "" || isAsciiClean(value)) {
+      cmd.args.push(arg);
+    } else {
+      cmd.jsonTags[tag] = value;
+    }
+  }
+  return cmd;
+}
+
+function isAsciiClean(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c >= 0x80 || c === 0x0a || c === 0x0d) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Builds the exact ExifTool write arguments for one video. */
 export function buildVideoWriteArgs(req: VideoWriteRequest): string[] {
   const offset = localOffsetMinutes(req.captureTime);

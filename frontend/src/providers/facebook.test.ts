@@ -57,6 +57,27 @@ describe("facebookJsonPaths", () => {
 });
 
 describe("parseFacebookJson", () => {
+  it("does not parse the newer 'label' + 'media' album shape", () => {
+    const entries = parseFacebookJson(
+      JSON.stringify({
+        name: "Світлини",
+        label: "\u00d0\u00a1\u00d0\u00b2\u00d1\u0096\u00d1\u0082\u00d0\u00bb\u00d0\u00b8\u00d0\u00bd\u00d0\u00b0",
+        media: [
+          {
+            uri: `${MEDIA}/Svitlini_102015907656793/1656418632216505.jpg`,
+            creation_timestamp: 1774810539,
+            title: "\u00d0\u00a1\u00d0\u00b2\u00d1\u0096\u00d1\u0082\u00d0\u00bb\u00d0\u00b8\u00d0\u00bd\u00d0\u00b8",
+            description:
+              "\u00f0\u009f\u0092\u00be \u00d0\u00af\u00d0\u00ba \u00d0\u00bf\u00d0\u00b5\u00d1\u0080\u00d0\u00b5\u00d0\u00b2\u00d1\u0096\u00d1\u0080\u00d0\u00b8\u00d1\u0082\u00d0\u00b8 SSD",
+          },
+        ],
+      }),
+    );
+    // The parser only reads "photos" / "other_photos_v2" / "videos_v2" /
+    // "cover_photo", so this newer shape is currently ignored.
+    expect(entries).toHaveLength(0);
+  });
+
   it("parses an album with photos and a cover photo", () => {
     const entries = parseFacebookJson(
       JSON.stringify({
@@ -261,6 +282,16 @@ describe("mergeEntries", () => {
 describe("fixMojibake", () => {
   it("repairs UTF-8 read as Latin-1", () => {
     expect(fixMojibake("\u00d0\u0097\u00d0\u00b8\u00d0\u00bc\u00d0\u00bd\u00d0\u00b8\u00d0\u00b5")).toBe("Зимние");
+  });
+
+  it("repairs a Ukrainian caption with an emoji", () => {
+    const mojibake =
+      "\u00f0\u009f\u0092\u00be \u00d0\u00af\u00d0\u00ba \u00d0\u00bf\u00d0\u00b5\u00d1\u0080\u00d0\u00b5\u00d0\u00b2\u00d1\u0096\u00d1\u0080\u00d0\u00b8\u00d1\u0082\u00d0\u00b8";
+    expect(fixMojibake(mojibake)).toBe("💾 Як перевірити");
+  });
+
+  it("repairs a Ukrainian title", () => {
+    expect(fixMojibake("\u00d0\u00a1\u00d0\u00b2\u00d1\u0096\u00d1\u0082\u00d0\u00bb\u00d0\u00b8\u00d0\u00bd\u00d0\u00b8")).toBe("Світлини");
   });
 
   it("leaves already-proper Unicode and plain ASCII untouched", () => {
