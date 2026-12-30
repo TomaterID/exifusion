@@ -9,6 +9,8 @@ directly into the media files themselves.
 ![Windows](https://img.shields.io/badge/Windows-required-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
+![Exifusion combines exported media with JSON metadata and restores dates, locations, and descriptions](docs/assets/exifusion-banner.webp)
+
 ## The problem
 
 Cloud exports separate media from the metadata you edited online. Google Takeout,
